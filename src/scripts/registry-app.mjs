@@ -12,14 +12,31 @@ const PAGE_SIZE = 40;
 const numFmt = new Intl.NumberFormat('uk-UA');
 const ukCollator = new Intl.Collator('uk', { sensitivity: 'base' });
 
-const AWARD_CATEGORY_LABELS = {
+const CATEGORY_ORDER = [
+  'hero',
+  'order',
+  'medal',
+  'title',
+  'distinction',
+  'prize',
+  'unit_honor',
+  'place_honor',
+];
+
+const CATEGORY_LABELS = {
   hero: 'Звання Герой України',
-  order: 'Орден',
-  medal: 'Медаль',
-  title: 'Почесне звання',
-  distinction: 'Відзнака Президента України',
-  prize: 'Державна премія',
-  other: 'Державна нагорода',
+  order: 'Ордени',
+  medal: 'Медалі',
+  title: 'Почесні звання',
+  distinction: 'Відзнаки Президента',
+  prize: 'Державні премії',
+  unit_honor: 'Відзнака в/ч «За мужність та відвагу»',
+  place_honor: 'Почесні відзнаки міст і громад',
+};
+
+const ENTITY_BADGES = {
+  unit: 'Військова частина',
+  place: 'Місто / громада',
 };
 
 function el(tag, className, text) {
@@ -53,241 +70,345 @@ function createDecreeLink(decreeNumber, dateStr) {
   return span;
 }
 
-export function initRegistryApp({ base, awardCatalog = {} }) {
-  // 1. Accessible Tabs (ARIA tablist, arrow keys, URL sync)
-  const tablist = document.querySelector('[role="tablist"]');
-  const tabs = Array.from(tablist?.querySelectorAll('[role="tab"]') || []);
-  const panels = tabs.map((t) => document.getElementById(t.dataset.panel));
-  let activeTabIndex = 0;
+function extractYear(isoDate, decreeNumber) {
+  if (isoDate && /^\d{4}/.test(isoDate)) return isoDate.slice(0, 4);
+  const m = /\/(\d{4})$/.exec(decreeNumber || '');
+  return m ? m[1] : '2026';
+}
 
-  // 2. Person Search, Two-Level Award Filter & Numbered Pagination (Tab 1)
+function parseListParam(params, key) {
+  const val = params.get(key);
+  if (!val) return new Set();
+  return new Set(
+    val
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+}
+
+export function initRegistryApp({ base, units = [], places = [] }) {
+  // Collapse sidebar drawer by default on narrow screens
+  const filtersDrawer = document.getElementById('filters-drawer');
+  if (filtersDrawer && window.matchMedia('(max-width: 900px)').matches) {
+    filtersDrawer.removeAttribute('open');
+  }
+
+  const resetBtn = document.getElementById('filters-reset');
+  const activeCountEl = document.getElementById('active-filters-count');
+  const entityButtons = Array.from(document.querySelectorAll('[data-entity]'));
+  const categoriesEl = document.getElementById('filter-categories');
+  const awardsListEl = document.getElementById('filter-awards-list');
+  const awardSearchInput = document.getElementById('filter-award-search');
+  const badgeAwardsEl = document.getElementById('badge-awards-selected');
+  const decreesListEl = document.getElementById('filter-decrees-list');
+  const decreeSearchInput = document.getElementById('filter-decree-search');
+  const badgeDecreesEl = document.getElementById('badge-decrees-selected');
+  const yearsListEl = document.getElementById('filter-years-list');
+  const badgeYearsEl = document.getElementById('badge-years-selected');
+  const rnboOnlyCheckbox = document.getElementById('filter-rnbo-only');
+  const rnboOnlyCountEl = document.getElementById('count-rnbo-only');
+
   const searchInput = document.getElementById('person-search-input');
   const clearBtn = document.getElementById('person-search-clear');
-  const categorySelect = document.getElementById('award-category-filter');
-  const awardNameSelect = document.getElementById('award-name-filter');
   const statusEl = document.getElementById('search-status');
   const resultsEl = document.getElementById('search-results');
   const paginationEl = document.getElementById('search-pagination');
 
-  let state = {
-    query: '',
-    category: 'all',
-    awardName: 'all',
-    page: 1,
-    catalog: awardCatalog || {},
+  const initialParams = new URLSearchParams(window.location.search);
+  const paramEntity = initialParams.get('entity');
+  const paramPage = Number.parseInt(initialParams.get('page') || '1', 10);
+
+  const state = {
+    query: initialParams.get('q') || '',
+    entity: ['all', 'person', 'unit', 'place'].includes(paramEntity) ? paramEntity : 'all',
+    categories: parseListParam(initialParams, 'cat'),
+    awards: parseListParam(initialParams, 'award'),
+    decrees: parseListParam(initialParams, 'decree'),
+    years: parseListParam(initialParams, 'year'),
+    rnboOnly: initialParams.get('rnbo') === '1',
+    page: Number.isFinite(paramPage) && paramPage > 1 ? paramPage : 1,
+    awardFilterQuery: '',
+    decreeFilterQuery: '',
     loaded: false,
     loading: false,
     error: null,
-    awards: [],
-    decrees: {},
+    records: [],
+    decreeMeta: new Map(),
     rnboAsOf: '31.12.2026',
     matched: [],
   };
 
+  if (state.query && searchInput) searchInput.value = state.query;
+  if (rnboOnlyCheckbox) rnboOnlyCheckbox.checked = state.rnboOnly;
+
+  function syncEntityButtons() {
+    entityButtons.forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.entity === state.entity ? 'true' : 'false');
+    });
+  }
+  syncEntityButtons();
+
+  function countActiveFilters() {
+    let n = 0;
+    if (state.entity !== 'all') n++;
+    n += state.categories.size;
+    n += state.awards.size;
+    n += state.decrees.size;
+    n += state.years.size;
+    if (state.rnboOnly) n++;
+    return n;
+  }
+
   function syncUrl() {
     const url = new URL(window.location.href);
     const q = state.query.trim();
+
     if (q) url.searchParams.set('q', q);
     else url.searchParams.delete('q');
 
-    url.searchParams.delete('scope');
+    if (state.entity !== 'all') url.searchParams.set('entity', state.entity);
+    else url.searchParams.delete('entity');
 
-    if (state.category !== 'all') {
-      url.searchParams.set('cat', state.category);
-    } else {
-      url.searchParams.delete('cat');
-    }
+    if (state.categories.size > 0) url.searchParams.set('cat', [...state.categories].join('|'));
+    else url.searchParams.delete('cat');
 
-    if (state.category !== 'all' && state.awardName !== 'all') {
-      url.searchParams.set('award', state.awardName);
-    } else {
-      url.searchParams.delete('award');
-    }
+    if (state.awards.size > 0) url.searchParams.set('award', [...state.awards].join('|'));
+    else url.searchParams.delete('award');
 
-    if (state.page > 1) {
-      url.searchParams.set('page', String(state.page));
-    } else {
-      url.searchParams.delete('page');
-    }
+    if (state.decrees.size > 0) url.searchParams.set('decree', [...state.decrees].join('|'));
+    else url.searchParams.delete('decree');
 
-    const activeTab = tabs[activeTabIndex];
-    const hash = activeTab?.dataset.hash;
-    url.hash = hash && hash !== 'search' ? `#${hash}` : '';
+    if (state.years.size > 0) url.searchParams.set('year', [...state.years].join('|'));
+    else url.searchParams.delete('year');
 
-    const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+    if (state.rnboOnly) url.searchParams.set('rnbo', '1');
+    else url.searchParams.delete('rnbo');
+
+    if (state.page > 1) url.searchParams.set('page', String(state.page));
+    else url.searchParams.delete('page');
+
+    url.hash = '';
+
+    const nextRelative = `${url.pathname}${url.search}`;
     const currRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextRelative !== currRelative) {
       history.replaceState(null, '', nextRelative);
     }
   }
 
-  function selectTab(index, { focus = false, updateUrl = true } = {}) {
-    activeTabIndex = index;
-    tabs.forEach((tab, i) => {
-      const active = i === index;
-      tab.setAttribute('aria-selected', active ? 'true' : 'false');
-      tab.tabIndex = active ? 0 : -1;
-      const panel = panels[i];
-      if (panel) {
-        if (active) {
-          panel.removeAttribute('hidden');
-        } else {
-          panel.setAttribute('hidden', '');
-        }
-      }
-    });
-    const activeTab = tabs[index];
-    if (activeTab) {
-      if (focus) activeTab.focus();
-      try {
-        activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-      } catch {
-        activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
-      if (updateUrl) syncUrl();
+  function matchesBaseFilters(rec, { ignore = null } = {}) {
+    if (ignore !== 'entity' && state.entity !== 'all' && rec.entity !== state.entity) {
+      return false;
     }
+    if (ignore !== 'category' && state.categories.size > 0 && !state.categories.has(rec.category)) {
+      return false;
+    }
+    if (ignore !== 'award' && state.awards.size > 0 && !state.awards.has(rec.award)) {
+      return false;
+    }
+    if (ignore !== 'decree' && state.decrees.size > 0 && !state.decrees.has(rec.decree)) {
+      return false;
+    }
+    if (ignore !== 'year' && state.years.size > 0 && !state.years.has(rec.year)) {
+      return false;
+    }
+    if (ignore !== 'rnbo' && state.rnboOnly && (!rec.dep || rec.dep.length === 0)) {
+      return false;
+    }
+    return true;
   }
 
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectTab(index));
-    tab.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowRight') next = (index + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = tabs.length - 1;
-      if (next !== null) {
-        e.preventDefault();
-        selectTab(next, { focus: true });
-      }
-    });
-  });
+  function renderCheckList(container, items, selectedSet, onToggle, emptyMessage) {
+    if (!container) return;
+    container.innerHTML = '';
 
-  function getAwardsListForCategory(cat) {
-    if (state.catalog && Array.isArray(state.catalog[cat]) && state.catalog[cat].length > 0) {
-      return state.catalog[cat];
-    }
-    if (!state.loaded) return [];
-    const counts = new Map();
-    for (const entry of state.awards) {
-      if (entry.raw.c !== cat) continue;
-      const name = entry.raw.a || '';
-      if (!name) continue;
-      counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || ukCollator.compare(a[0], b[0]))
-      .map(([name, count]) => ({ name, count }));
-  }
-
-  function populateAwardNameOptions(cat, preferredAward = 'all') {
-    if (!awardNameSelect) return;
-    awardNameSelect.innerHTML = '';
-
-    if (cat === 'all') {
-      const opt = document.createElement('option');
-      opt.value = 'all';
-      opt.textContent = 'Оберіть тип нагороди';
-      awardNameSelect.appendChild(opt);
-      awardNameSelect.disabled = true;
-      awardNameSelect.value = 'all';
-      state.awardName = 'all';
+    if (items.length === 0) {
+      container.appendChild(el('p', 'check-empty', emptyMessage));
       return;
     }
 
-    const list = getAwardsListForCategory(cat);
-    const allOpt = document.createElement('option');
-    allOpt.value = 'all';
-    allOpt.textContent = 'Усі нагороди обраного типу';
-    awardNameSelect.appendChild(allOpt);
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const label = el('label', 'check-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = item.value;
+      cb.checked = selectedSet.has(item.value);
+      cb.addEventListener('change', () => onToggle(item.value, cb.checked));
 
-    let foundPreferred = false;
-    for (const item of list) {
-      const opt = document.createElement('option');
-      opt.value = item.name;
-      opt.textContent = `${item.name} (${numFmt.format(item.count)})`;
-      if (item.name === preferredAward) foundPreferred = true;
-      awardNameSelect.appendChild(opt);
+      label.appendChild(cb);
+      label.appendChild(el('span', 'check-label', item.label));
+      label.appendChild(el('span', 'check-count mono', numFmt.format(item.count)));
+      frag.appendChild(label);
+    }
+    container.appendChild(frag);
+  }
+
+  function updateSidebarFacets(qTokens) {
+    const queryFiltered =
+      qTokens.length > 0
+        ? state.records.filter((r) => matchesQueryTokens(qTokens, r.tokens, r.stems))
+        : state.records;
+
+    // Update reset & active badge
+    const activeFilters = countActiveFilters();
+    if (resetBtn) resetBtn.hidden = activeFilters === 0 && state.query.trim().length === 0;
+    if (activeCountEl) {
+      activeCountEl.hidden = activeFilters === 0;
+      activeCountEl.textContent = String(activeFilters);
     }
 
-    awardNameSelect.disabled = false;
-    state.awardName = foundPreferred ? preferredAward : 'all';
-    awardNameSelect.value = state.awardName;
-  }
-
-  // Restore search, filter, and page state from URL parameters on load
-  const initialParams = new URLSearchParams(window.location.search);
-  const paramQ = initialParams.get('q') || '';
-  const paramCat = initialParams.get('cat');
-  const paramAward = initialParams.get('award') || 'all';
-  const paramPage = Number.parseInt(initialParams.get('page') || '1', 10);
-
-  if (paramQ && searchInput) {
-    state.query = paramQ;
-    searchInput.value = paramQ;
-  }
-  if (paramCat && categorySelect) {
-    const hasOpt = Array.from(categorySelect.options).some((o) => o.value === paramCat);
-    if (hasOpt) {
-      state.category = paramCat;
-      categorySelect.value = paramCat;
-      populateAwardNameOptions(paramCat, paramAward);
+    // 1. Category counts (respect entity, year, rnbo, query)
+    const catCounts = new Map();
+    for (const rec of queryFiltered) {
+      if (!matchesBaseFilters(rec, { ignore: 'category' })) continue;
+      catCounts.set(rec.category, (catCounts.get(rec.category) || 0) + 1);
     }
-  }
-  if (Number.isFinite(paramPage) && paramPage > 1) {
-    state.page = paramPage;
-  }
+    const catItems = CATEGORY_ORDER.filter(
+      (c) => catCounts.has(c) || state.categories.has(c)
+    ).map((c) => ({
+      value: c,
+      label: CATEGORY_LABELS[c] || c,
+      count: catCounts.get(c) || 0,
+    }));
 
-  // Restore tab from URL hash on load
-  const initialHash = window.location.hash.replace(/^#/, '');
-  if (initialHash) {
-    const hashIdx = tabs.findIndex((t) => t.dataset.hash === initialHash);
-    if (hashIdx >= 0) selectTab(hashIdx, { updateUrl: false });
-  }
+    renderCheckList(
+      categoriesEl,
+      catItems,
+      state.categories,
+      (val, checked) => {
+        if (checked) state.categories.add(val);
+        else state.categories.delete(val);
+        runSearch({ updateUrl: true, resetPage: true });
+      },
+      'Немає доступних типів'
+    );
 
-  async function ensureDataLoaded() {
-    if (state.loaded || state.loading) return;
-    state.loading = true;
-    statusEl.textContent = 'Завантаження реєстру…';
-    try {
-      const awardsRes = await fetch(`${base}data/awards-2026.json`);
-      if (!awardsRes.ok) throw new Error(`awards-2026.json: HTTP ${awardsRes.status}`);
+    // 2. Specific award counts (respect entity, category, decree, year, rnbo, query)
+    const awardCounts = new Map();
+    for (const rec of queryFiltered) {
+      if (!matchesBaseFilters(rec, { ignore: 'award' })) continue;
+      if (!rec.award) continue;
+      awardCounts.set(rec.award, (awardCounts.get(rec.award) || 0) + 1);
+    }
+    for (const sel of state.awards) {
+      if (!awardCounts.has(sel)) awardCounts.set(sel, 0);
+    }
 
-      const awardsData = await awardsRes.json();
+    const awardFilterTokens = tokenizeForSearch(state.awardFilterQuery);
+    const awardItems = [...awardCounts.entries()]
+      .filter(([name]) => {
+        if (awardFilterTokens.length === 0) return true;
+        const t = tokenizeForSearch(name);
+        return matchesQueryTokens(awardFilterTokens, t, t.map(stemUkToken));
+      })
+      .sort((a, b) => {
+        const aSel = state.awards.has(a[0]) ? 1 : 0;
+        const bSel = state.awards.has(b[0]) ? 1 : 0;
+        if (aSel !== bSel) return bSel - aSel;
+        return b[1] - a[1] || ukCollator.compare(a[0], b[0]);
+      })
+      .map(([name, count]) => ({ value: name, label: name, count }));
 
-      state.decrees = awardsData.decrees || {};
-      state.rnboAsOf = formatDateUa(awardsData.rnboAsOf || '2026-12-31');
+    if (badgeAwardsEl) {
+      badgeAwardsEl.hidden = state.awards.size === 0;
+      badgeAwardsEl.textContent = String(state.awards.size);
+    }
 
-      const entries = (awardsData.items || []).map((item) => {
-        const tokens = tokenizeForSearch(item.n);
-        return {
-          raw: item,
-          tokens,
-          stems: tokens.map(stemUkToken),
-        };
+    renderCheckList(
+      awardsListEl,
+      awardItems,
+      state.awards,
+      (val, checked) => {
+        if (checked) state.awards.add(val);
+        else state.awards.delete(val);
+        runSearch({ updateUrl: true, resetPage: true });
+      },
+      'Нагород не знайдено'
+    );
+
+    // 3. Presidential decree counts
+    const decreeCounts = new Map();
+    for (const rec of queryFiltered) {
+      if (!matchesBaseFilters(rec, { ignore: 'decree' })) continue;
+      if (!rec.decree) continue;
+      decreeCounts.set(rec.decree, (decreeCounts.get(rec.decree) || 0) + 1);
+    }
+    for (const sel of state.decrees) {
+      if (!decreeCounts.has(sel)) decreeCounts.set(sel, 0);
+    }
+
+    const decFilterQ = state.decreeFilterQuery.trim().toLowerCase();
+    const decreeItems = [...decreeCounts.entries()]
+      .map(([num, count]) => {
+        const dt = state.decreeMeta.get(num) || '';
+        const dateUa = formatDateUa(dt);
+        const label = dateUa ? `№ ${num} від ${dateUa}` : `№ ${num}`;
+        return { value: num, label, count, dt };
+      })
+      .filter((item) => !decFilterQ || item.label.toLowerCase().includes(decFilterQ))
+      .sort((a, b) => {
+        const aSel = state.decrees.has(a.value) ? 1 : 0;
+        const bSel = state.decrees.has(b.value) ? 1 : 0;
+        if (aSel !== bSel) return bSel - aSel;
+        return (b.dt || '').localeCompare(a.dt || '') || b.value.localeCompare(a.value);
       });
 
-      // Sort alphabetically by recipient name (Ukrainian locale), then by award name
-      entries.sort((a, b) => {
-        const byName = ukCollator.compare(a.raw.n || '', b.raw.n || '');
-        if (byName !== 0) return byName;
-        return ukCollator.compare(a.raw.a || '', b.raw.a || '');
-      });
-
-      state.awards = entries;
-      state.loaded = true;
-      state.loading = false;
-
-      if (state.category !== 'all' && (!state.catalog || !state.catalog[state.category])) {
-        populateAwardNameOptions(state.category, state.awardName);
-      }
-
-      runSearch({ updateUrl: false, resetPage: false });
-    } catch (err) {
-      state.loading = false;
-      state.error = err?.message || String(err);
-      statusEl.textContent = `Не вдалося завантажити дані реєстру (${state.error}). Спробуйте оновити сторінку.`;
+    if (badgeDecreesEl) {
+      badgeDecreesEl.hidden = state.decrees.size === 0;
+      badgeDecreesEl.textContent = String(state.decrees.size);
     }
+
+    renderCheckList(
+      decreesListEl,
+      decreeItems,
+      state.decrees,
+      (val, checked) => {
+        if (checked) state.decrees.add(val);
+        else state.decrees.delete(val);
+        runSearch({ updateUrl: true, resetPage: true });
+      },
+      'Указів не знайдено'
+    );
+
+    // 4. Years
+    const yearCounts = new Map();
+    for (const rec of queryFiltered) {
+      if (!matchesBaseFilters(rec, { ignore: 'year' })) continue;
+      yearCounts.set(rec.year, (yearCounts.get(rec.year) || 0) + 1);
+    }
+    for (const sel of state.years) {
+      if (!yearCounts.has(sel)) yearCounts.set(sel, 0);
+    }
+    const yearItems = [...yearCounts.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([yr, count]) => ({ value: yr, label: yr, count }));
+
+    if (badgeYearsEl) {
+      badgeYearsEl.hidden = state.years.size === 0;
+      badgeYearsEl.textContent = String(state.years.size);
+    }
+
+    renderCheckList(
+      yearsListEl,
+      yearItems,
+      state.years,
+      (val, checked) => {
+        if (checked) state.years.add(val);
+        else state.years.delete(val);
+        runSearch({ updateUrl: true, resetPage: true });
+      },
+      'Немає даних'
+    );
+
+    // 5. RNBO namesake count
+    let rnboCount = 0;
+    for (const rec of queryFiltered) {
+      if (!matchesBaseFilters(rec, { ignore: 'rnbo' })) continue;
+      if (rec.dep && rec.dep.length > 0) rnboCount++;
+    }
+    if (rnboOnlyCountEl) rnboOnlyCountEl.textContent = numFmt.format(rnboCount);
   }
 
   function renderDeprivationNote(depMatches) {
@@ -335,39 +456,44 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     return box;
   }
 
-  function renderAwardCard(item) {
-    const dec = state.decrees[item.d] || {};
+  function renderRecordCard(rec) {
     const card = el('article', 'result-row');
 
     const head = el('div', 'result-head');
-    head.appendChild(el('h3', 'result-name', item.n));
+    head.appendChild(el('h3', 'result-name', rec.name));
 
-    if (item.pm) {
-      const badges = el('div', 'result-badges');
-      badges.appendChild(el('span', 'badge badge--posthumous', 'посмертно'));
-      head.appendChild(badges);
+    const badges = [];
+    if (ENTITY_BADGES[rec.entity]) {
+      badges.push(el('span', 'badge badge--entity', ENTITY_BADGES[rec.entity]));
+    }
+    if (rec.posthumous) {
+      badges.push(el('span', 'badge badge--posthumous', 'посмертно'));
+    }
+    if (badges.length > 0) {
+      const wrap = el('div', 'result-badges');
+      for (const b of badges) wrap.appendChild(b);
+      head.appendChild(wrap);
     }
     card.appendChild(head);
 
-    const awardLabel = item.a || AWARD_CATEGORY_LABELS[item.c] || 'Державна нагорода';
-    card.appendChild(el('p', 'result-award-title', awardLabel));
-
-    if (item.p) {
-      card.appendChild(el('p', 'result-meta-line', item.p));
+    if (rec.award) {
+      card.appendChild(el('p', 'result-award-title', rec.award));
     }
 
-    const grounds = item.g || dec.g;
-    if (grounds) {
-      card.appendChild(el('p', 'result-grounds', grounds));
+    if (rec.position) {
+      card.appendChild(el('p', 'result-meta-line', rec.position));
     }
 
-    if (Array.isArray(item.dep) && item.dep.length > 0) {
-      card.appendChild(renderDeprivationNote(item.dep));
+    if (rec.grounds) {
+      card.appendChild(el('p', 'result-grounds', rec.grounds));
+    }
+
+    if (Array.isArray(rec.dep) && rec.dep.length > 0) {
+      card.appendChild(renderDeprivationNote(rec.dep));
     }
 
     const foot = el('div', 'result-footer');
-    const dateStr = formatDateUa(dec.dt || item.dt);
-    foot.appendChild(createDecreeLink(item.d, dateStr));
+    foot.appendChild(createDecreeLink(rec.decree, formatDateUa(rec.decreeDate)));
     card.appendChild(foot);
 
     return card;
@@ -428,7 +554,7 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
 
     const frag = document.createDocumentFragment();
     for (let i = startIdx; i < endIdx; i++) {
-      frag.appendChild(renderAwardCard(state.matched[i].raw));
+      frag.appendChild(renderRecordCard(state.matched[i]));
     }
     resultsEl.innerHTML = '';
     resultsEl.appendChild(frag);
@@ -464,28 +590,29 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     if (resetPage) state.page = 1;
     if (updateUrl) syncUrl();
 
-    if (hasQueryText && !hasMinQuery) {
-      resultsEl.innerHTML = '';
-      if (paginationEl) paginationEl.hidden = true;
-      statusEl.textContent = 'Введіть щонайменше 2 літери прізвища або імені для пошуку.';
-      return;
-    }
-
     if (!state.loaded) {
       ensureDataLoaded();
       return;
     }
 
-    const qTokens = hasMinQuery ? tokenizeForSearch(q) : [];
-    const matched = [];
+    if (hasQueryText && !hasMinQuery) {
+      updateSidebarFacets([]);
+      resultsEl.innerHTML = '';
+      if (paginationEl) paginationEl.hidden = true;
+      statusEl.textContent = 'Введіть щонайменше 2 літери для пошуку.';
+      return;
+    }
 
-    for (const entry of state.awards) {
-      if (state.category !== 'all' && entry.raw.c !== state.category) continue;
-      if (state.awardName !== 'all' && entry.raw.a !== state.awardName) continue;
-      if (qTokens.length > 0 && !matchesQueryTokens(qTokens, entry.tokens, entry.stems)) {
+    const qTokens = hasMinQuery ? tokenizeForSearch(q) : [];
+    updateSidebarFacets(qTokens);
+
+    const matched = [];
+    for (const rec of state.records) {
+      if (!matchesBaseFilters(rec)) continue;
+      if (qTokens.length > 0 && !matchesQueryTokens(qTokens, rec.tokens, rec.stems)) {
         continue;
       }
-      matched.push(entry);
+      matched.push(rec);
     }
 
     state.matched = matched;
@@ -494,14 +621,173 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
       resultsEl.innerHTML = '';
       if (paginationEl) paginationEl.hidden = true;
       statusEl.textContent = hasMinQuery
-        ? `За запитом «${q}» збігів не знайдено. Перевірте написання або скиньте фільтр нагород.`
-        : 'За обраним фільтром записів не знайдено.';
+        ? `За запитом «${q}» збігів не знайдено. Перевірте написання або скиньте фільтри.`
+        : 'За обраними фільтрами записів не знайдено.';
       return;
     }
 
     renderCurrentPage({ scrollTop: false });
     if (updateUrl) syncUrl();
   }
+
+  async function ensureDataLoaded() {
+    if (state.loaded || state.loading) return;
+    state.loading = true;
+    statusEl.textContent = 'Завантаження реєстру…';
+
+    try {
+      const awardsRes = await fetch(`${base}data/awards-2026.json`);
+      if (!awardsRes.ok) throw new Error(`awards-2026.json: HTTP ${awardsRes.status}`);
+      const awardsData = await awardsRes.json();
+
+      const decrees = awardsData.decrees || {};
+      state.rnboAsOf = formatDateUa(awardsData.rnboAsOf || '2026-12-31');
+
+      const records = [];
+      const decreeMeta = new Map();
+
+      // 1. People (from awards-2026.json)
+      for (const item of awardsData.items || []) {
+        const dec = decrees[item.d] || {};
+        const decDate = dec.dt || item.dt || '';
+        if (item.d && !decreeMeta.has(item.d)) decreeMeta.set(item.d, decDate);
+        const searchStr = `${item.n || ''} ${item.d || ''}`;
+        const tokens = tokenizeForSearch(searchStr);
+        records.push({
+          entity: 'person',
+          name: item.n || '',
+          category: item.c || 'other',
+          award: item.a || CATEGORY_LABELS[item.c] || 'Державна нагорода',
+          decree: item.d || '',
+          decreeDate: decDate,
+          year: extractYear(decDate, item.d),
+          position: item.p || '',
+          grounds: item.g || dec.g || '',
+          posthumous: Boolean(item.pm),
+          dep: item.dep || null,
+          tokens,
+          stems: tokens.map(stemUkToken),
+        });
+      }
+
+      // 2. Military units (from summary.json)
+      for (const u of units || []) {
+        if (u.decreeNumber && !decreeMeta.has(u.decreeNumber)) {
+          decreeMeta.set(u.decreeNumber, u.decreeDate || '');
+        }
+        const searchStr = `${u.unit || ''} ${u.decreeNumber || ''}`;
+        const tokens = tokenizeForSearch(searchStr);
+        records.push({
+          entity: 'unit',
+          name: u.unit || '',
+          category: 'unit_honor',
+          award: 'Почесна відзнака Президента України «За мужність та відвагу»',
+          decree: u.decreeNumber || '',
+          decreeDate: u.decreeDate || '',
+          year: extractYear(u.decreeDate, u.decreeNumber),
+          position: '',
+          grounds: '',
+          posthumous: false,
+          dep: null,
+          tokens,
+          stems: tokens.map(stemUkToken),
+        });
+      }
+
+      // 3. Cities & communities (from summary.json)
+      for (const p of places || []) {
+        if (p.decreeNumber && !decreeMeta.has(p.decreeNumber)) {
+          decreeMeta.set(p.decreeNumber, p.decreeDate || '');
+        }
+        const searchStr = `${p.recipient || ''} ${p.awardType || ''} ${p.decreeNumber || ''}`;
+        const tokens = tokenizeForSearch(searchStr);
+        records.push({
+          entity: 'place',
+          name: p.recipient || '',
+          category: 'place_honor',
+          award: p.awardType || 'Почесна відзнака',
+          decree: p.decreeNumber || '',
+          decreeDate: p.decreeDate || '',
+          year: extractYear(p.decreeDate, p.decreeNumber),
+          position: '',
+          grounds: p.grounds || '',
+          posthumous: false,
+          dep: null,
+          tokens,
+          stems: tokens.map(stemUkToken),
+        });
+      }
+
+      // Sort all records alphabetically (Ukrainian locale)
+      records.sort((a, b) => {
+        const byName = ukCollator.compare(a.name, b.name);
+        if (byName !== 0) return byName;
+        return ukCollator.compare(a.award, b.award);
+      });
+
+      state.records = records;
+      state.decreeMeta = decreeMeta;
+      state.loaded = true;
+      state.loading = false;
+
+      // Open accordions automatically if URL pre-selected items inside them
+      if (state.awards.size > 0) document.getElementById('accordion-awards')?.setAttribute('open', '');
+      if (state.decrees.size > 0) document.getElementById('accordion-decrees')?.setAttribute('open', '');
+      if (state.years.size > 0) document.getElementById('accordion-years')?.setAttribute('open', '');
+
+      runSearch({ updateUrl: false, resetPage: false });
+    } catch (err) {
+      state.loading = false;
+      state.error = err?.message || String(err);
+      statusEl.textContent = `Не вдалося завантажити дані реєстру (${state.error}). Спробуйте оновити сторінку.`;
+    }
+  }
+
+  // Event listeners
+  entityButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.entity = btn.dataset.entity;
+      syncEntityButtons();
+      runSearch({ updateUrl: true, resetPage: true });
+    });
+  });
+
+  rnboOnlyCheckbox?.addEventListener('change', () => {
+    state.rnboOnly = rnboOnlyCheckbox.checked;
+    runSearch({ updateUrl: true, resetPage: true });
+  });
+
+  awardSearchInput?.addEventListener('input', () => {
+    state.awardFilterQuery = awardSearchInput.value;
+    const q = state.query.trim();
+    const qTokens = hasMinimumQueryLength(q, 2) ? tokenizeForSearch(q) : [];
+    updateSidebarFacets(qTokens);
+  });
+
+  decreeSearchInput?.addEventListener('input', () => {
+    state.decreeFilterQuery = decreeSearchInput.value;
+    const q = state.query.trim();
+    const qTokens = hasMinimumQueryLength(q, 2) ? tokenizeForSearch(q) : [];
+    updateSidebarFacets(qTokens);
+  });
+
+  resetBtn?.addEventListener('click', () => {
+    state.query = '';
+    state.entity = 'all';
+    state.categories.clear();
+    state.awards.clear();
+    state.decrees.clear();
+    state.years.clear();
+    state.rnboOnly = false;
+    state.awardFilterQuery = '';
+    state.decreeFilterQuery = '';
+    if (searchInput) searchInput.value = '';
+    if (awardSearchInput) awardSearchInput.value = '';
+    if (decreeSearchInput) decreeSearchInput.value = '';
+    if (rnboOnlyCheckbox) rnboOnlyCheckbox.checked = false;
+    syncEntityButtons();
+    runSearch({ updateUrl: true, resetPage: true });
+  });
 
   let debounceTimer = null;
   searchInput?.addEventListener('input', () => {
@@ -518,68 +804,6 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     searchInput.focus();
   });
 
-  categorySelect?.addEventListener('change', () => {
-    state.category = categorySelect.value;
-    populateAwardNameOptions(state.category, 'all');
-    runSearch({ updateUrl: true, resetPage: true });
-  });
-
-  awardNameSelect?.addEventListener('change', () => {
-    state.awardName = awardNameSelect.value;
-    runSearch({ updateUrl: true, resetPage: true });
-  });
-
-  // 3. Military Units filter (Tab 2)
-  const unitsInput = document.getElementById('units-filter-input');
-  const unitsList = document.getElementById('units-list');
-  const unitsStatus = document.getElementById('units-status');
-  const unitRows = Array.from(unitsList?.querySelectorAll('[data-search]') || []);
-
-  unitsInput?.addEventListener('input', () => {
-    const qTokens = tokenizeForSearch(unitsInput.value);
-    let visible = 0;
-    for (const row of unitRows) {
-      const targetTokens = tokenizeForSearch(row.dataset.search || '');
-      const show =
-        qTokens.length === 0 ||
-        matchesQueryTokens(qTokens, targetTokens, targetTokens.map(stemUkToken));
-      row.hidden = !show;
-      if (show) visible++;
-    }
-    if (unitsStatus) {
-      unitsStatus.textContent =
-        qTokens.length === 0
-          ? `Усього відзначено у 2026 році: ${unitRows.length}`
-          : `Показано: ${visible} із ${unitRows.length}`;
-    }
-  });
-
-  // 4. Cities & Communities filter (Tab 3)
-  const placeFilterBtns = Array.from(document.querySelectorAll('[data-place-type]'));
-  const placeCards = Array.from(document.querySelectorAll('#places-list [data-award-type]'));
-  const placesStatus = document.getElementById('places-status');
-
-  placeFilterBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const type = btn.dataset.placeType;
-      placeFilterBtns.forEach((b) =>
-        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false')
-      );
-      let visible = 0;
-      for (const card of placeCards) {
-        const show = type === 'all' || card.dataset.awardType === type;
-        card.hidden = !show;
-        if (show) visible++;
-      }
-      if (placesStatus) {
-        placesStatus.textContent =
-          type === 'all'
-            ? `Усього відзнак у 2026 році: ${placeCards.length}`
-            : `Показано: ${visible} із ${placeCards.length}`;
-      }
-    });
-  });
-
-  // Load registry immediately and show alphabetical listing with pagination
+  // Load registry immediately
   ensureDataLoaded();
 }

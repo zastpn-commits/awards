@@ -357,8 +357,8 @@ select:focus-visible {
 @media print {
   .flag-bar,
   .site-header,
-  .tabs-bar,
-  .search-controls,
+  .filters-sidebar,
+  .workspace-search,
   .pagination {
     display: none !important;
   }
