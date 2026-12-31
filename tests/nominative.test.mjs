@@ -9,7 +9,12 @@ import {
   toNominativeUnitName,
 } from '../scripts/lib/uk-nominative.mjs';
 import { parsePersonDecree } from '../scripts/lib/rada-text-parser.mjs';
-import { buildRnboIndex, findRnboMatches } from '../scripts/build-data.mjs';
+import {
+  buildRnboIndex,
+  findRnboMatches,
+  isMilitaryOrSpecialRank,
+  isRussianCitizenRnbo,
+} from '../scripts/build-data.mjs';
 
 describe('Award name nominative normalization', () => {
   it('converts instrumental, accusative, plural, ALL-CAPS, typos, and quotes to clean nominative', () => {
@@ -182,6 +187,7 @@ describe('RNBO strict namesake matching', () => {
       sid: '1',
       name: 'Бойко Олена Григорівна',
       status: 'active',
+      citizenship: 'Україна',
       birthdate: '1969-11-22',
       decreeNumber: '401/2022',
       decreeDate: '2022-06-09',
@@ -190,13 +196,25 @@ describe('RNBO strict namesake matching', () => {
       sid: '2',
       name: 'Іванов Петро',
       status: 'expired',
+      citizenship: 'Україна',
       decreeNumber: '100/2021',
       decreeDate: '2021-03-01',
+    },
+    {
+      sid: '3',
+      name: 'Зайцев Олександр Володимирович',
+      status: 'active',
+      citizenship: 'Російська Федерація',
+      decreeNumber: '1145/2026',
+      decreeDate: '2026-11-28',
     },
   ]);
 
   it('matches exact 3-token names and rejects different patronymics', () => {
-    const ok = findRnboMatches('Бойко Олена Григорівна', index);
+    const ok = findRnboMatches('Бойко Олена Григорівна', index, {
+      position: 'народна артистка України',
+      decreeYear: 2010,
+    });
     assert.equal(ok.length, 1);
     assert.equal(ok[0].d, '401/2022');
     assert.equal(ok[0].b, '1969-11-22');
@@ -214,5 +232,43 @@ describe('RNBO strict namesake matching', () => {
     const awardNoPat = findRnboMatches('Бойко Олена', index);
     assert.equal(awardNoPat.length, 1);
     assert.equal(awardNoPat[0].d, '401/2022');
+  });
+
+  it('excludes Russian citizens in RNBO and military/special ranks awarded from 2014 onward', () => {
+    assert.equal(isRussianCitizenRnbo({ citizenship: 'Російська Федерація' }), true);
+    assert.equal(isRussianCitizenRnbo({ citizenship: 'Україна, Російська Федерація' }), false);
+    assert.equal(isRussianCitizenRnbo({ citizenship: 'Україна' }), false);
+
+    // Russian citizen excluded at index time
+    assert.equal(findRnboMatches('Зайцев Олександр Володимирович', index).length, 0);
+
+    // Military / special ranks excluded from 2014 onward, but allowed before 2014
+    assert.equal(isMilitaryOrSpecialRank('солдат'), true);
+    assert.equal(isMilitaryOrSpecialRank('штаб-сержант'), true);
+    assert.equal(isMilitaryOrSpecialRank('майор поліції'), true);
+    assert.equal(isMilitaryOrSpecialRank('підполковник служби цивільного захисту'), true);
+    assert.equal(isMilitaryOrSpecialRank('директор театру'), false);
+
+    assert.equal(
+      findRnboMatches('Іванов Петро Сергійович', index, {
+        position: 'молодший сержант',
+        decreeYear: 2026,
+      }).length,
+      0
+    );
+    assert.equal(
+      findRnboMatches('Іванов Петро Сергійович', index, {
+        position: 'майор поліції',
+        decreeYear: 2014,
+      }).length,
+      0
+    );
+    assert.equal(
+      findRnboMatches('Іванов Петро Сергійович', index, {
+        position: 'полковник',
+        decreeYear: 2012,
+      }).length,
+      1
+    );
   });
 });

@@ -27,6 +27,31 @@ const srcDataDir = join(rootDir, 'src', 'data');
 
 const CYRILLIC_RE = /[А-ЯІЇЄҐа-яіїєґ]/;
 
+const RUSSIAN_CITIZENSHIP_RE = /(російськ|росі[яїю]|russian\s+federation|\brussia\b|\bрф\b)/i;
+const UKRAINIAN_CITIZENSHIP_RE = /(україн|ukraine)/i;
+
+const MILITARY_OR_SPECIAL_RANK_RE =
+  /(?:^|[\s,(«"-])(?:солдат|матрос|сержант|старшин[аиуі]|прапорщик|мічман|лейтенант|капітан|майор|підполковник|полковник|генерал|адмірал|рядов(?:ий|ого|ому|а)|капрал|курсант|комбриг|військовослужбов|поліцейськ|поліції|служби\s+цивільного\s+захисту|внутрішньої\s+служби|митної\s+служби|податкової\s+міліції|учасник[ауові]?\s+бойових\s+дій|збройних\s+сил\s+україни|національної\s+гвардії|державної\s+прикордонної\s+служби|служби\s+безпеки\s+україни|головного\s+управління\s+розвідки)/i;
+
+/**
+ * Returns true if RNBO record belongs solely to a citizen of the Russian Federation
+ * (i.e. not a Ukrainian citizen) — excluded as guaranteed Russian namesake.
+ */
+export function isRussianCitizenRnbo(rec) {
+  const cit = String(rec?.citizenship || '').trim();
+  if (!cit) return false;
+  return RUSSIAN_CITIZENSHIP_RE.test(cit) && !UKRAINIAN_CITIZENSHIP_RE.test(cit);
+}
+
+/**
+ * Returns true if the awardee's rank/position denotes military personnel
+ * or a holder of a special rank (police, SES, border guard, SSU, etc.).
+ */
+export function isMilitaryOrSpecialRank(position) {
+  if (!position) return false;
+  return MILITARY_OR_SPECIAL_RANK_RE.test(String(position));
+}
+
 function nameTokens(name) {
   const norm = normalizeText(name);
   if (!norm) return [];
@@ -64,6 +89,7 @@ export function buildRnboIndex(items = []) {
   };
 
   for (const rec of items) {
+    if (isRussianCitizenRnbo(rec)) continue;
     const candidates = [rec.name, ...(rec.aliases || []).filter((a) => CYRILLIC_RE.test(a))];
     const seenKeys = new Set();
 
@@ -94,11 +120,16 @@ export function buildRnboIndex(items = []) {
 
 /**
  * Strict token match between a nominative awardee name and RNBO index:
+ * - Never flags military personnel or holders of special ranks awarded from 2014 onward.
+ * - RNBO records with Russian citizenship (without Ukrainian) are excluded at index time.
  * - When both have patronymics (3+ tokens): all tokens must match exactly.
  * - When one side lacks a patronymic (2 tokens): surname + given must match.
  */
-export function findRnboMatches(personName, rnboIndex) {
+export function findRnboMatches(personName, rnboIndex, { position = '', decreeYear = null } = {}) {
   if (!rnboIndex || !personName) return [];
+  if (decreeYear !== null && Number(decreeYear) >= 2014 && isMilitaryOrSpecialRank(position)) {
+    return [];
+  }
   // Strip parenthetical ecclesiastical name before matching
   const cleanName = String(personName).replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   const toks = nameTokens(cleanName);
@@ -180,12 +211,19 @@ export function buildAllData({ year = 2026 } = {}) {
       if (items.length === 0) {
         zeroExtracted.push({ nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
       }
+      const decreeYear = Number.parseInt(
+        (doc.date && doc.date.slice(0, 4)) || (doc.nreg.split('/')[1] || String(year)),
+        10
+      );
       for (const item of items) {
         const nomName = toNominativePersonName(item.n);
         const nomAward = normalizeAwardName(item.a);
         const nomPos = toNominativePosition(item.p);
         const nomGrounds = item.g ? normalizeTypo(item.g) : undefined;
-        const depMatches = findRnboMatches(nomName, rnboIndex);
+        const depMatches = findRnboMatches(nomName, rnboIndex, {
+          position: nomPos || item.p || '',
+          decreeYear,
+        });
 
         const normalized = {
           n: nomName,

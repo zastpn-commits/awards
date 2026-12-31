@@ -167,8 +167,12 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
                 </div>
               </details>
 
-              <!-- 6. RNBO namesake checkbox -->
-              <div class="filter-group filter-group--rnbo">
+              <!-- 6. RNBO namesake checkbox (auto-hidden when 0 matches in active dataset) -->
+              <div
+                id="filter-group-rnbo"
+                class="filter-group filter-group--rnbo"
+                hidden={(counts.rnboMatchedAwards || 0) === 0}
+              >
                 <h3 class="filter-group-title">Реєстр санкцій РНБО</h3>
                 <label class="check-row check-row--rnbo">
                   <input type="checkbox" id="filter-rnbo-only" />
@@ -264,8 +268,10 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
             повного ПІБ із вивантаженням
             <a href="https://drs.nsdc.gov.ua/" target="_blank" rel="noopener noreferrer"
               >Державного реєстру санкцій РНБО України</a
-            > станом на <span class="mono">{rnboAsOfDate}</span>. Збіг за ПІБ може стосуватися
-            тезки, тому для звірки наводиться дата народження із реєстру санкцій.
+            > станом на <span class="mono">{rnboAsOfDate}</span>. Щоб уникати хибних тезок, збіги
+            не проставляються для військовослужбовців і осіб зі спеціальними званнями, нагороджених
+            із 2014 року, а також для підсанкційних осіб із громадянством РФ. Для звірки можливих
+            тезок наводиться дата народження із реєстру санкцій.
           </p>
           <p>
             ПІБ, назви нагород, звання та назви частин автоматично переведено зі знахідного й

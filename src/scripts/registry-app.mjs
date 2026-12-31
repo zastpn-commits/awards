@@ -106,6 +106,7 @@ export function initRegistryApp({ base, units = [], places = [] }) {
   const badgeDecreesEl = document.getElementById('badge-decrees-selected');
   const yearsListEl = document.getElementById('filter-years-list');
   const badgeYearsEl = document.getElementById('badge-years-selected');
+  const rnboGroupEl = document.getElementById('filter-group-rnbo');
   const rnboOnlyCheckbox = document.getElementById('filter-rnbo-only');
   const rnboOnlyCountEl = document.getElementById('count-rnbo-only');
 
@@ -402,7 +403,11 @@ export function initRegistryApp({ base, units = [], places = [] }) {
       'Немає даних'
     );
 
-    // 5. RNBO namesake count
+    // 5. RNBO namesake count (hide group entirely when dataset has 0 total RNBO matches)
+    const totalRnboInDataset = state.records.some((r) => r.dep && r.dep.length > 0);
+    if (rnboGroupEl) {
+      rnboGroupEl.hidden = !totalRnboInDataset && !state.rnboOnly;
+    }
     let rnboCount = 0;
     for (const rec of queryFiltered) {
       if (!matchesBaseFilters(rec, { ignore: 'rnbo' })) continue;
