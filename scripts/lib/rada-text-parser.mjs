@@ -431,6 +431,47 @@ export function parsePersonDecree(rawText, meta) {
         continue;
       }
 
+      // Single-person inline decree with Title-Case name (e.g. 388/2018, 407/2017, 463/2021)
+      // or single ALL-CAPS ecclesiastical name with parenthetical surname (e.g. 1/2019 "ВАРФОЛОМІЯ (АРХОНДОНІСА)")
+      const titleCaseInlineMatch =
+        /^(.*?(?:ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+"|\d{4}\s+року))\s+(.+?)\s+[\u2014\u2013\-]\s+(.+)$/i.exec(
+          line
+        );
+      if (titleCaseInlineMatch) {
+        const awardPart = titleCaseInlineMatch[1];
+        const rawPersonSegment = cleanText(titleCaseInlineMatch[2]);
+        const afterDash = titleCaseInlineMatch[3];
+
+        // Extract trailing 2-3 capitalized words (or "NAME (SURNAME)") as person name; preceding lowercase words are prefix role
+        const ecclM = /([А-ЯІЇЄҐ]{3,}\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment);
+        const nameTailM =
+          ecclM ||
+          /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})$/.exec(rawPersonSegment);
+        if (nameTailM) {
+          currentAward = normalizeAwardLabel(awardPart);
+          const prefixRole = rawPersonSegment
+            .slice(0, nameTailM.index)
+            .replace(/[,;:\s]+$/, '')
+            .trim();
+          const isGroundsAfterDash = /^за\s+/i.test(afterDash);
+          const { position, posthumous } = parsePositionAndPosthumous(
+            isGroundsAfterDash ? prefixRole : afterDash
+          );
+          const workGrounds = isGroundsAfterDash ? stripTrailingPunct(afterDash) : subGrounds;
+          items.push({
+            n: nameTailM[1].trim(),
+            a: currentAward,
+            c: categorizeAwardName(currentAward),
+            p: position || undefined,
+            g: workGrounds || undefined,
+            d: meta.nreg,
+            pm: posthumous ? 1 : undefined,
+          });
+          i++;
+          continue;
+        }
+      }
+
       // Pure award header line
       currentAward = normalizeAwardLabel(line);
       // If next line is a quoted ALL-CAPS title (e.g. "«ЗАСЛУЖЕНИЙ ПРАЦІВНИК ...»"), merge it!
