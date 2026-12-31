@@ -1,5 +1,6 @@
 import {
   buildDecreeUrl,
+  buildPaginationModel,
   formatDateUa,
   hasMinimumQueryLength,
   matchesQueryTokens,
@@ -9,6 +10,7 @@ import {
 
 const PAGE_SIZE = 40;
 const numFmt = new Intl.NumberFormat('uk-UA');
+const ukCollator = new Intl.Collator('uk', { sensitivity: 'base' });
 
 const AWARD_CATEGORY_LABELS = {
   hero: 'Звання Герой України',
@@ -58,20 +60,20 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
   const panels = tabs.map((t) => document.getElementById(t.dataset.panel));
   let activeTabIndex = 0;
 
-  // 2. Person Search & Two-Level Award Filter (Tab 1)
+  // 2. Person Search, Two-Level Award Filter & Numbered Pagination (Tab 1)
   const searchInput = document.getElementById('person-search-input');
   const clearBtn = document.getElementById('person-search-clear');
   const categorySelect = document.getElementById('award-category-filter');
   const awardNameSelect = document.getElementById('award-name-filter');
   const statusEl = document.getElementById('search-status');
   const resultsEl = document.getElementById('search-results');
-  const loadMoreWrap = document.getElementById('load-more-wrap');
-  const loadMoreBtn = document.getElementById('load-more-btn');
+  const paginationEl = document.getElementById('search-pagination');
 
   let state = {
     query: '',
     category: 'all',
     awardName: 'all',
+    page: 1,
     catalog: awardCatalog || {},
     loaded: false,
     loading: false,
@@ -80,7 +82,6 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     decrees: {},
     rnboAsOf: '31.12.2026',
     matched: [],
-    shownCount: 0,
   };
 
   function syncUrl() {
@@ -101,6 +102,12 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
       url.searchParams.set('award', state.awardName);
     } else {
       url.searchParams.delete('award');
+    }
+
+    if (state.page > 1) {
+      url.searchParams.set('page', String(state.page));
+    } else {
+      url.searchParams.delete('page');
     }
 
     const activeTab = tabs[activeTabIndex];
@@ -169,7 +176,7 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
       counts.set(name, (counts.get(name) || 0) + 1);
     }
     return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'))
+      .sort((a, b) => b[1] - a[1] || ukCollator.compare(a[0], b[0]))
       .map(([name, count]) => ({ name, count }));
   }
 
@@ -208,11 +215,12 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     awardNameSelect.value = state.awardName;
   }
 
-  // Restore search & two-level filter state from URL parameters on load
+  // Restore search, filter, and page state from URL parameters on load
   const initialParams = new URLSearchParams(window.location.search);
   const paramQ = initialParams.get('q') || '';
   const paramCat = initialParams.get('cat');
   const paramAward = initialParams.get('award') || 'all';
+  const paramPage = Number.parseInt(initialParams.get('page') || '1', 10);
 
   if (paramQ && searchInput) {
     state.query = paramQ;
@@ -226,6 +234,9 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
       populateAwardNameOptions(paramCat, paramAward);
     }
   }
+  if (Number.isFinite(paramPage) && paramPage > 1) {
+    state.page = paramPage;
+  }
 
   // Restore tab from URL hash on load
   const initialHash = window.location.hash.replace(/^#/, '');
@@ -237,7 +248,7 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
   async function ensureDataLoaded() {
     if (state.loaded || state.loading) return;
     state.loading = true;
-    statusEl.textContent = 'Завантаження індексу реєстру…';
+    statusEl.textContent = 'Завантаження реєстру…';
     try {
       const awardsRes = await fetch(`${base}data/awards-2026.json`);
       if (!awardsRes.ok) throw new Error(`awards-2026.json: HTTP ${awardsRes.status}`);
@@ -246,7 +257,8 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
 
       state.decrees = awardsData.decrees || {};
       state.rnboAsOf = formatDateUa(awardsData.rnboAsOf || '2026-12-31');
-      state.awards = (awardsData.items || []).map((item) => {
+
+      const entries = (awardsData.items || []).map((item) => {
         const tokens = tokenizeForSearch(item.n);
         return {
           raw: item,
@@ -255,6 +267,14 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
         };
       });
 
+      // Sort alphabetically by recipient name (Ukrainian locale), then by award name
+      entries.sort((a, b) => {
+        const byName = ukCollator.compare(a.raw.n || '', b.raw.n || '');
+        if (byName !== 0) return byName;
+        return ukCollator.compare(a.raw.a || '', b.raw.a || '');
+      });
+
+      state.awards = entries;
       state.loaded = true;
       state.loading = false;
 
@@ -262,7 +282,7 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
         populateAwardNameOptions(state.category, state.awardName);
       }
 
-      runSearch({ updateUrl: false });
+      runSearch({ updateUrl: false, resetPage: false });
     } catch (err) {
       state.loading = false;
       state.error = err?.message || String(err);
@@ -353,37 +373,101 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     return card;
   }
 
-  function appendNextPage() {
+  function renderPagination(totalPages) {
+    if (!paginationEl) return;
+    paginationEl.innerHTML = '';
+
+    if (totalPages <= 1) {
+      paginationEl.hidden = true;
+      return;
+    }
+
     const frag = document.createDocumentFragment();
-    const end = Math.min(state.shownCount + PAGE_SIZE, state.matched.length);
-    for (let i = state.shownCount; i < end; i++) {
+
+    const prevBtn = el('button', 'page-btn', 'Попередня');
+    prevBtn.type = 'button';
+    prevBtn.disabled = state.page <= 1;
+    prevBtn.addEventListener('click', () => goToPage(state.page - 1));
+    frag.appendChild(prevBtn);
+
+    const sequence = buildPaginationModel(state.page, totalPages);
+    for (const token of sequence) {
+      if (token === 'ellipsis') {
+        const dots = el('span', 'page-ellipsis', '…');
+        dots.setAttribute('aria-hidden', 'true');
+        frag.appendChild(dots);
+      } else {
+        const btn = el('button', 'page-btn page-btn--num', String(token));
+        btn.type = 'button';
+        if (token === state.page) {
+          btn.setAttribute('aria-current', 'page');
+        } else {
+          btn.addEventListener('click', () => goToPage(token));
+        }
+        frag.appendChild(btn);
+      }
+    }
+
+    const nextBtn = el('button', 'page-btn', 'Наступна');
+    nextBtn.type = 'button';
+    nextBtn.disabled = state.page >= totalPages;
+    nextBtn.addEventListener('click', () => goToPage(state.page + 1));
+    frag.appendChild(nextBtn);
+
+    paginationEl.appendChild(frag);
+    paginationEl.hidden = false;
+  }
+
+  function renderCurrentPage({ scrollTop = false } = {}) {
+    const total = state.matched.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    state.page = Math.max(1, Math.min(state.page, totalPages));
+
+    const startIdx = (state.page - 1) * PAGE_SIZE;
+    const endIdx = Math.min(startIdx + PAGE_SIZE, total);
+
+    const frag = document.createDocumentFragment();
+    for (let i = startIdx; i < endIdx; i++) {
       frag.appendChild(renderAwardCard(state.matched[i].raw));
     }
+    resultsEl.innerHTML = '';
     resultsEl.appendChild(frag);
-    state.shownCount = end;
 
-    const remaining = state.matched.length - state.shownCount;
-    if (remaining > 0) {
-      loadMoreWrap.hidden = false;
-      loadMoreBtn.textContent = `Показати ще (залишилось ${numFmt.format(remaining)})`;
+    const fromNum = numFmt.format(startIdx + 1);
+    const toNum = numFmt.format(endIdx);
+    const totalNum = numFmt.format(total);
+    if (totalPages > 1) {
+      statusEl.textContent = `Показано ${fromNum}–${toNum} із ${totalNum} за алфавітом (сторінка ${state.page} із ${numFmt.format(totalPages)})`;
     } else {
-      loadMoreWrap.hidden = true;
+      statusEl.textContent = `Знайдено записів: ${totalNum} (за алфавітом)`;
+    }
+
+    renderPagination(totalPages);
+
+    if (scrollTop && statusEl) {
+      statusEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
-  function runSearch({ updateUrl = true } = {}) {
-    const q = state.query.trim();
-    const hasMinQuery = hasMinimumQueryLength(q, 2);
-    const hasActiveFilter = state.category !== 'all';
+  function goToPage(pageNum) {
+    state.page = pageNum;
+    syncUrl();
+    renderCurrentPage({ scrollTop: true });
+  }
 
-    if (clearBtn) clearBtn.hidden = q.length === 0;
+  function runSearch({ updateUrl = true, resetPage = true } = {}) {
+    const q = state.query.trim();
+    const hasQueryText = q.length > 0;
+    const hasMinQuery = hasMinimumQueryLength(q, 2);
+
+    if (clearBtn) clearBtn.hidden = !hasQueryText;
+    if (resetPage) state.page = 1;
     if (updateUrl) syncUrl();
 
-    if (!hasMinQuery && !hasActiveFilter) {
+    if (hasQueryText && !hasMinQuery) {
       resultsEl.innerHTML = '';
-      loadMoreWrap.hidden = true;
-      statusEl.textContent =
-        'Введіть щонайменше 2 літери ПІБ або оберіть тип нагороди для перегляду списку.';
+      if (paginationEl) paginationEl.hidden = true;
+      statusEl.textContent = 'Введіть щонайменше 2 літери прізвища або імені для пошуку.';
       return;
     }
 
@@ -405,52 +489,45 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     }
 
     state.matched = matched;
-    state.shownCount = 0;
-    resultsEl.innerHTML = '';
 
     if (matched.length === 0) {
-      loadMoreWrap.hidden = true;
+      resultsEl.innerHTML = '';
+      if (paginationEl) paginationEl.hidden = true;
       statusEl.textContent = hasMinQuery
         ? `За запитом «${q}» збігів не знайдено. Перевірте написання або скиньте фільтр нагород.`
         : 'За обраним фільтром записів не знайдено.';
       return;
     }
 
-    statusEl.textContent = `Знайдено записів: ${numFmt.format(matched.length)}.`;
-    appendNextPage();
+    renderCurrentPage({ scrollTop: false });
+    if (updateUrl) syncUrl();
   }
 
   let debounceTimer = null;
   searchInput?.addEventListener('input', () => {
     state.query = searchInput.value;
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => runSearch({ updateUrl: true }), 140);
-  });
-
-  searchInput?.addEventListener('focus', () => {
-    ensureDataLoaded();
+    debounceTimer = setTimeout(() => runSearch({ updateUrl: true, resetPage: true }), 140);
   });
 
   clearBtn?.addEventListener('click', () => {
     clearTimeout(debounceTimer);
     searchInput.value = '';
     state.query = '';
-    runSearch({ updateUrl: true });
+    runSearch({ updateUrl: true, resetPage: true });
     searchInput.focus();
   });
 
   categorySelect?.addEventListener('change', () => {
     state.category = categorySelect.value;
     populateAwardNameOptions(state.category, 'all');
-    runSearch({ updateUrl: true });
+    runSearch({ updateUrl: true, resetPage: true });
   });
 
   awardNameSelect?.addEventListener('change', () => {
     state.awardName = awardNameSelect.value;
-    runSearch({ updateUrl: true });
+    runSearch({ updateUrl: true, resetPage: true });
   });
-
-  loadMoreBtn?.addEventListener('click', appendNextPage);
 
   // 3. Military Units filter (Tab 2)
   const unitsInput = document.getElementById('units-filter-input');
@@ -503,6 +580,6 @@ export function initRegistryApp({ base, awardCatalog = {} }) {
     });
   });
 
-  // Initial status message (or auto-run if ?q= or ?cat= was provided in URL)
-  runSearch({ updateUrl: false });
+  // Load registry immediately and show alphabetical listing with pagination
+  ensureDataLoaded();
 }

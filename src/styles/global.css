@@ -359,7 +359,7 @@ select:focus-visible {
   .site-header,
   .tabs-bar,
   .search-controls,
-  .load-more-wrap {
+  .pagination {
     display: none !important;
   }
 

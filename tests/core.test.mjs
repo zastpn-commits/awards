@@ -10,6 +10,7 @@ import {
 import { classifyDecree, isAwardCandidate, parseDocLine } from '../scripts/lib/rada-classifier.mjs';
 import {
   buildDecreeUrl,
+  buildPaginationModel,
   formatDateUa,
   hasMinimumQueryLength,
   matchesQueryTokens,
@@ -237,5 +238,13 @@ describe('Ukrainian name search & normalization', () => {
     assert.equal(formatDateUa('2026-12-05'), '05.12.2026');
     assert.equal(buildDecreeUrl('1198/2026'), 'https://zakon.rada.gov.ua/laws/show/1198/2026');
     assert.equal(buildDecreeUrl('invalid'), null);
+  });
+
+  it('builds compact numbered pagination sequences', () => {
+    assert.deepEqual(buildPaginationModel(1, 1), []);
+    assert.deepEqual(buildPaginationModel(2, 5), [1, 2, 3, 4, 5]);
+    assert.deepEqual(buildPaginationModel(1, 424), [1, 2, 'ellipsis', 424]);
+    assert.deepEqual(buildPaginationModel(5, 424), [1, 'ellipsis', 4, 5, 6, 'ellipsis', 424]);
+    assert.deepEqual(buildPaginationModel(424, 424), [1, 'ellipsis', 423, 424]);
   });
 });

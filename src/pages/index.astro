@@ -141,9 +141,12 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
         <p id="search-status" class="status-line" role="status" aria-live="polite"></p>
         <div id="search-results" class="results-list"></div>
 
-        <div id="load-more-wrap" class="load-more-wrap" hidden>
-          <button type="button" id="load-more-btn" class="load-more-btn">Показати ще</button>
-        </div>
+        <nav
+          id="search-pagination"
+          class="pagination"
+          aria-label="Сторінки результатів"
+          hidden
+        ></nav>
       </div>
 
       <!-- TAB 2: Military Units -->
@@ -719,28 +722,63 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
     color: var(--accent-hover);
   }
 
-  .load-more-wrap {
-    margin-top: 1.25rem;
+  :global(.pagination) {
+    margin-top: 1.5rem;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
+    gap: 0.35rem;
   }
 
-  .load-more-btn {
-    padding: 0.65rem 1.35rem;
+  :global(.page-btn) {
+    min-width: 2.25rem;
+    height: 2.25rem;
+    padding: 0 0.65rem;
     font-family: var(--font-sans);
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--accent);
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--ink-secondary);
     background-color: var(--bg);
-    border: 1px solid var(--accent);
+    border: 1px solid var(--rule);
     border-radius: 2px;
     cursor: pointer;
-    transition: background-color 140ms ease, color 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
   }
 
-  .load-more-btn:hover {
+  :global(.page-btn--num) {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :global(.page-btn:hover:not(:disabled)) {
+    border-color: var(--ink-muted);
+    color: var(--ink);
+  }
+
+  :global(.page-btn[aria-current='page']) {
     background-color: var(--accent);
+    border-color: var(--accent);
     color: #ffffff;
+    font-weight: 600;
+    cursor: default;
+  }
+
+  :global(.page-btn:disabled) {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  :global(.page-ellipsis) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    height: 2.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.86rem;
+    color: var(--ink-muted);
+    user-select: none;
   }
 
   @media (max-width: 720px) {

@@ -139,3 +139,24 @@ export function buildDecreeUrl(decreeNumber) {
   if (!m) return null;
   return `https://zakon.rada.gov.ua/laws/show/${m[1]}/${m[2]}`;
 }
+
+/**
+ * Builds a compact numbered pagination sequence with 'ellipsis' markers.
+ * Example for (5, 424): [1, 'ellipsis', 4, 5, 6, 'ellipsis', 424].
+ */
+export function buildPaginationModel(currentPage, totalPages) {
+  if (!totalPages || totalPages <= 1) return [];
+  const curr = Math.max(1, Math.min(currentPage, totalPages));
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const left = Math.max(2, curr - 1);
+  const right = Math.min(totalPages - 1, curr + 1);
+
+  if (left > 2) pages.push('ellipsis');
+  for (let p = left; p <= right; p++) pages.push(p);
+  if (right < totalPages - 1) pages.push('ellipsis');
+  pages.push(totalPages);
+  return pages;
+}
