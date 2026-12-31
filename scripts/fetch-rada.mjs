@@ -246,5 +246,20 @@ export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const forceZip = process.argv.includes('--force-zip');
-  await syncRada({ forceZip });
+  const yearsArg = process.argv.find((a) => a.startsWith('--years='));
+  const yearArg = process.argv.find((a) => a.startsWith('--year='));
+  let years = [TARGET_YEAR];
+  if (yearsArg) {
+    years = yearsArg
+      .slice('--years='.length)
+      .split(',')
+      .map((s) => Number.parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n));
+  } else if (yearArg) {
+    const y = Number.parseInt(yearArg.slice('--year='.length).trim(), 10);
+    if (Number.isFinite(y)) years = [y];
+  }
+  for (let i = 0; i < years.length; i++) {
+    await syncRada({ forceZip: forceZip && i === 0, targetYear: years[i] });
+  }
 }

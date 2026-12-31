@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { safeNregFilename } from './fetch-rada.mjs';
@@ -90,6 +90,8 @@ export function buildRnboIndex(items = []) {
 
   for (const rec of items) {
     if (isRussianCitizenRnbo(rec)) continue;
+    const primaryToks = nameTokens(rec.name);
+    const primaryHasPatronymic = primaryToks.length >= 3;
     const candidates = [rec.name, ...(rec.aliases || []).filter((a) => CYRILLIC_RE.test(a))];
     const seenKeys = new Set();
 
@@ -102,7 +104,8 @@ export function buildRnboIndex(items = []) {
         seenKeys.add(`f:${fullKey}`);
         if (toks.length >= 3) {
           addTo(fullMap, fullKey, rec);
-        } else {
+        } else if (!primaryHasPatronymic) {
+          // Only match 2-token RNBO records against 3-token awardees when the RNBO person truly lacks a patronymic
           addTo(exactTwoMap, fullKey, rec);
         }
       }
@@ -158,13 +161,22 @@ export function findRnboMatches(personName, rnboIndex, { position = '', decreeYe
   return matches;
 }
 
-export function buildAllData({ year = 2026 } = {}) {
-  const catalogPath = join(rawDir, `catalog-${year}.json`);
-  if (!existsSync(catalogPath)) {
-    throw new Error(`Catalog not found: ${catalogPath}. Run scripts/fetch-rada.mjs first.`);
+function discoverCatalogYears() {
+  if (!existsSync(rawDir)) return [];
+  return readdirSync(rawDir)
+    .map((f) => /^catalog-(\d{4})\.json$/.exec(f))
+    .filter(Boolean)
+    .map((m) => Number.parseInt(m[1], 10))
+    .sort((a, b) => b - a);
+}
+
+export function buildAllData({ years = null } = {}) {
+  const targetYears =
+    Array.isArray(years) && years.length > 0 ? [...years].sort((a, b) => b - a) : discoverCatalogYears();
+  if (targetYears.length === 0) {
+    throw new Error(`No catalog-YYYY.json files found in ${rawDir}. Run scripts/fetch-rada.mjs first.`);
   }
 
-  const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
   const deprivationsPath = join(rawDir, 'deprivations.json');
   const deprivations = existsSync(deprivationsPath)
     ? JSON.parse(readFileSync(deprivationsPath, 'utf8'))
@@ -177,110 +189,6 @@ export function buildAllData({ year = 2026 } = {}) {
     ? JSON.parse(readFileSync(noTextPath, 'utf8'))
     : { count: 0 };
 
-  const decreesMap = {};
-  const personItems = [];
-  const unitItems = [];
-  const placeItems = [];
-  const missingTexts = [];
-  const zeroExtracted = [];
-  let rnboMatchedAwardsCount = 0;
-
-  for (const doc of catalog.items) {
-    if (
-      doc.category !== 'award_person' &&
-      doc.category !== 'award_unit' &&
-      doc.category !== 'award_place'
-    ) {
-      continue;
-    }
-
-    const txtPath = join(textsDir, safeNregFilename(doc.nreg));
-    if (!existsSync(txtPath)) {
-      missingTexts.push({ nreg: doc.nreg, category: doc.category, npix: doc.npix, nazva: doc.nazva });
-      continue;
-    }
-
-    const rawText = readFileSync(txtPath, 'utf8');
-
-    if (doc.category === 'award_person') {
-      const { grounds, items } = parsePersonDecree(rawText, doc);
-      decreesMap[doc.nreg] = {
-        dt: doc.date,
-        g: grounds ? normalizeTypo(grounds) : undefined,
-      };
-      if (items.length === 0) {
-        zeroExtracted.push({ nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
-      }
-      const decreeYear = Number.parseInt(
-        (doc.date && doc.date.slice(0, 4)) || (doc.nreg.split('/')[1] || String(year)),
-        10
-      );
-      for (const item of items) {
-        const nomName = toNominativePersonName(item.n);
-        const nomAward = normalizeAwardName(item.a);
-        const nomPos = toNominativePosition(item.p);
-        const nomGrounds = item.g ? normalizeTypo(item.g) : undefined;
-        const depMatches = findRnboMatches(nomName, rnboIndex, {
-          position: nomPos || item.p || '',
-          decreeYear,
-        });
-
-        const normalized = {
-          n: nomName,
-          a: nomAward,
-          c: categorizeAwardName(nomAward),
-          d: item.d,
-        };
-        if (nomPos) normalized.p = nomPos;
-        if (nomGrounds) normalized.g = nomGrounds;
-        if (item.pm) normalized.pm = 1;
-        if (depMatches.length > 0) {
-          normalized.dep = depMatches;
-          rnboMatchedAwardsCount++;
-        }
-
-        personItems.push(normalized);
-      }
-    } else if (doc.category === 'award_unit') {
-      const units = parseUnitDecree(rawText, doc);
-      if (units.length === 0) {
-        zeroExtracted.push({ nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
-      }
-      for (const u of units) {
-        unitItems.push({
-          ...u,
-          unit: toNominativeUnitName(u.unit),
-          grounds: u.grounds ? normalizeTypo(u.grounds) : '',
-        });
-      }
-    } else if (doc.category === 'award_place') {
-      const place = parsePlaceDecree(rawText, doc);
-      placeItems.push({
-        ...place,
-        recipient: toNominativePlaceRecipient(place.recipient),
-        grounds: place.grounds ? normalizeTypo(place.grounds) : '',
-      });
-    }
-  }
-
-  // Sort units and places by decreeDate desc
-  unitItems.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
-  placeItems.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
-
-  // Build level-2 award catalog grouped by category, sorted by count desc
-  const catAwardCounts = {};
-  for (const it of personItems) {
-    if (!catAwardCounts[it.c]) catAwardCounts[it.c] = new Map();
-    const m = catAwardCounts[it.c];
-    m.set(it.a, (m.get(it.a) || 0) + 1);
-  }
-  const awardCatalog = {};
-  for (const [cat, map] of Object.entries(catAwardCounts)) {
-    awardCatalog[cat] = [...map.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'))
-      .map(([name, count]) => ({ name, count }));
-  }
-
   const updatedAt = formatDateUa(new Date().toISOString().slice(0, 10));
   const rnboAsOfRaw = deprivations.asOfDate || '2026-12-31';
   const rnboAsOfDate = formatDateUa(rnboAsOfRaw);
@@ -288,51 +196,186 @@ export function buildAllData({ year = 2026 } = {}) {
   mkdirSync(publicDataDir, { recursive: true });
   mkdirSync(srcDataDir, { recursive: true });
 
-  // Compact public dataset for Tab 1 client-side search (RNBO matches embedded as `dep`)
-  writeFileSync(
-    join(publicDataDir, `awards-${year}.json`),
-    JSON.stringify({
-      year,
-      updatedAt,
-      rnboAsOf: rnboAsOfRaw,
-      decreesCount: Object.keys(decreesMap).length,
-      count: personItems.length,
-      decrees: decreesMap,
-      items: personItems,
-    }),
-    'utf8'
-  );
+  const allUnits = [];
+  const allPlaces = [];
+  const missingTexts = [];
+  const zeroExtracted = [];
+  const catAwardCounts = {};
+  const yearStats = {};
+  let totalPersonDecrees = 0;
+  let totalPersonAwards = 0;
+  let rnboMatchedAwardsCount = 0;
 
-  // Build-time summary imported by Astro (includes SSR units, places, and award catalog)
+  for (const yr of targetYears) {
+    const catalogPath = join(rawDir, `catalog-${yr}.json`);
+    if (!existsSync(catalogPath)) {
+      throw new Error(`Catalog not found: ${catalogPath}.`);
+    }
+    const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
+    const decreesMap = {};
+    const personItems = [];
+    let yrUnits = 0;
+    let yrPlaces = 0;
+    let yrRnbo = 0;
+
+    for (const doc of catalog.items) {
+      if (
+        doc.category !== 'award_person' &&
+        doc.category !== 'award_unit' &&
+        doc.category !== 'award_place'
+      ) {
+        continue;
+      }
+
+      const txtPath = join(textsDir, safeNregFilename(doc.nreg));
+      if (!existsSync(txtPath)) {
+        missingTexts.push({
+          year: yr,
+          nreg: doc.nreg,
+          category: doc.category,
+          npix: doc.npix,
+          nazva: doc.nazva,
+        });
+        continue;
+      }
+
+      const rawText = readFileSync(txtPath, 'utf8');
+
+      if (doc.category === 'award_person') {
+        const { grounds, items } = parsePersonDecree(rawText, doc);
+        decreesMap[doc.nreg] = {
+          dt: doc.date,
+          g: grounds ? normalizeTypo(grounds) : undefined,
+        };
+        if (items.length === 0) {
+          zeroExtracted.push({ year: yr, nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
+        }
+        const decreeYear = Number.parseInt(
+          (doc.date && doc.date.slice(0, 4)) || doc.nreg.split('/')[1] || String(yr),
+          10
+        );
+        for (const item of items) {
+          const nomName = toNominativePersonName(item.n);
+          const nomAward = normalizeAwardName(item.a);
+          const nomPos = toNominativePosition(item.p);
+          const nomGrounds = item.g ? normalizeTypo(item.g) : undefined;
+          const depMatches = findRnboMatches(nomName, rnboIndex, {
+            position: nomPos || item.p || '',
+            decreeYear,
+          });
+
+          const category = categorizeAwardName(nomAward);
+          const normalized = {
+            n: nomName,
+            a: nomAward,
+            c: category,
+            d: item.d,
+          };
+          if (nomPos) normalized.p = nomPos;
+          if (nomGrounds) normalized.g = nomGrounds;
+          if (item.pm) normalized.pm = 1;
+          if (depMatches.length > 0) {
+            normalized.dep = depMatches;
+            rnboMatchedAwardsCount++;
+            yrRnbo++;
+          }
+
+          if (!catAwardCounts[category]) catAwardCounts[category] = new Map();
+          catAwardCounts[category].set(nomAward, (catAwardCounts[category].get(nomAward) || 0) + 1);
+
+          personItems.push(normalized);
+        }
+      } else if (doc.category === 'award_unit') {
+        const units = parseUnitDecree(rawText, doc);
+        if (units.length === 0) {
+          zeroExtracted.push({ year: yr, nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
+        }
+        for (const u of units) {
+          allUnits.push({
+            ...u,
+            unit: toNominativeUnitName(u.unit),
+            grounds: u.grounds ? normalizeTypo(u.grounds) : '',
+          });
+          yrUnits++;
+        }
+      } else if (doc.category === 'award_place') {
+        const place = parsePlaceDecree(rawText, doc);
+        allPlaces.push({
+          ...place,
+          recipient: toNominativePlaceRecipient(place.recipient),
+          grounds: place.grounds ? normalizeTypo(place.grounds) : '',
+        });
+        yrPlaces++;
+      }
+    }
+
+    const yrDecreesCount = Object.keys(decreesMap).length;
+    totalPersonDecrees += yrDecreesCount;
+    totalPersonAwards += personItems.length;
+    yearStats[yr] = {
+      personDecrees: yrDecreesCount,
+      personAwards: personItems.length,
+      unitAwards: yrUnits,
+      placeAwards: yrPlaces,
+      rnboMatchedAwards: yrRnbo,
+    };
+
+    // Per-year public chunk
+    writeFileSync(
+      join(publicDataDir, `awards-${yr}.json`),
+      JSON.stringify({
+        year: yr,
+        updatedAt,
+        rnboAsOf: rnboAsOfRaw,
+        decreesCount: yrDecreesCount,
+        count: personItems.length,
+        decrees: decreesMap,
+        items: personItems,
+      }),
+      'utf8'
+    );
+  }
+
+  allUnits.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
+  allPlaces.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
+
+  const awardCatalog = {};
+  for (const [cat, map] of Object.entries(catAwardCounts)) {
+    awardCatalog[cat] = [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'))
+      .map(([name, count]) => ({ name, count }));
+  }
+
   const summary = {
-    year,
+    years: targetYears,
+    year: targetYears[0],
     updatedAt,
     rnboAsOfDate,
     counts: {
-      personDecrees: Object.keys(decreesMap).length,
-      personAwards: personItems.length,
-      unitAwards: unitItems.length,
-      placeAwards: placeItems.length,
+      personDecrees: totalPersonDecrees,
+      personAwards: totalPersonAwards,
+      unitAwards: allUnits.length,
+      placeAwards: allPlaces.length,
       rnboMatchedAwards: rnboMatchedAwardsCount,
       noTextCardsAllYears: noTextCards.count || 0,
     },
+    yearStats,
     awardCatalog,
-    units: unitItems,
-    places: placeItems,
+    units: allUnits,
+    places: allPlaces,
   };
 
   writeFileSync(join(srcDataDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf8');
 
-  // QA coverage report (local in data/raw/)
   const qaReport = {
     generatedAt: new Date().toISOString(),
-    year,
-    catalogCounts: catalog.counts,
+    years: targetYears,
+    yearStats,
     extracted: {
-      personDecrees: Object.keys(decreesMap).length,
-      personAwards: personItems.length,
-      unitAwards: unitItems.length,
-      placeAwards: placeItems.length,
+      personDecrees: totalPersonDecrees,
+      personAwards: totalPersonAwards,
+      unitAwards: allUnits.length,
+      placeAwards: allPlaces.length,
       rnboMatchedAwards: rnboMatchedAwardsCount,
       uniqueAwardNames: Object.values(awardCatalog).reduce((s, arr) => s + arr.length, 0),
       noTextCardsAllYears: noTextCards.count || 0,

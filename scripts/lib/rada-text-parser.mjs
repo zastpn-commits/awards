@@ -37,6 +37,7 @@ const SUBHEADER_RE =
 function cleanText(s) {
   return String(s || '')
     .replace(/\u00a0/g, ' ')
+    .replace(/([А-ЯІЇЄҐа-яіїєґ])`([А-ЯІЇЄҐа-яіїєґ])/g, '$1’$2')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -208,6 +209,10 @@ function isLikelyPersonStartLine(line, nextLine = '') {
   if (UPPER_SURNAME_LINE_RE.test(line)) return true;
   if (PERSON_LINE_RE.test(line)) return true;
   if (/^(?:Фон|Ван|Де|Да|Ді|Дос|Ла|Ле|Аль|Ель|Абу)\s+[А-ЯІЇЄҐA-Z]{2,}/u.test(line)) return true;
+  // Foreign "Given SURNAME" on one line (e.g. "Матеуша МОРАВЕЦЬКОГО\n-\nГолову..." in 380/2022)
+  if (/^[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}$/.test(line)) {
+    return true;
+  }
   // Rare Title-Case surname on its own line (e.g. "Андрєєва\nСергія Ігоровича\n—\n..." in 262/2026)
   if (
     /^[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]{1,}$/.test(line) &&
@@ -395,6 +400,33 @@ export function parsePersonDecree(rawText, meta) {
           meta
         );
         items.push(...extracted);
+        i++;
+        continue;
+      }
+
+      // Foreign leader inline decree: "Нагородити орденом Свободи Бориса ДЖОНСОНА - Прем'єр-міністра..."
+      const foreignInlineMatch =
+        /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/.exec(
+          line
+        );
+      if (
+        foreignInlineMatch &&
+        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
+          foreignInlineMatch[2]
+        )
+      ) {
+        const awardPart = line.slice(0, foreignInlineMatch.index);
+        currentAward = normalizeAwardLabel(awardPart);
+        const { position, posthumous } = parsePositionAndPosthumous(foreignInlineMatch[3] || '');
+        items.push({
+          n: `${foreignInlineMatch[2]} ${foreignInlineMatch[1]}`.trim(),
+          a: currentAward,
+          c: categorizeAwardName(currentAward),
+          p: position,
+          g: subGrounds || undefined,
+          d: meta.nreg,
+          pm: posthumous ? 1 : undefined,
+        });
         i++;
         continue;
       }

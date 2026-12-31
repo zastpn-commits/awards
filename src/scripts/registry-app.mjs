@@ -82,7 +82,7 @@ function parseListParam(params, key) {
   );
 }
 
-export function initRegistryApp({ base, units = [], places = [] }) {
+export function initRegistryApp({ base, units = [], places = [], years = [2026] }) {
   // Collapse sidebar drawer by default on narrow screens
   const filtersDrawer = document.getElementById('filters-drawer');
   if (filtersDrawer && window.matchMedia('(max-width: 900px)').matches) {
@@ -627,38 +627,46 @@ export function initRegistryApp({ base, units = [], places = [] }) {
     statusEl.textContent = 'Завантаження реєстру…';
 
     try {
-      const awardsRes = await fetch(`${base}data/awards-2026.json`);
-      if (!awardsRes.ok) throw new Error(`awards-2026.json: HTTP ${awardsRes.status}`);
-      const awardsData = await awardsRes.json();
-
-      const decrees = awardsData.decrees || {};
-      state.rnboAsOf = formatDateUa(awardsData.rnboAsOf || '2026-12-31');
+      const targetYears = Array.isArray(years) && years.length > 0 ? years : [2026];
+      const responses = await Promise.all(
+        targetYears.map(async (yr) => {
+          const res = await fetch(`${base}data/awards-${yr}.json`);
+          if (!res.ok) throw new Error(`awards-${yr}.json: HTTP ${res.status}`);
+          return res.json();
+        })
+      );
 
       const records = [];
       const decreeMeta = new Map();
 
-      // 1. People (from awards-2026.json)
-      for (const item of awardsData.items || []) {
-        const dec = decrees[item.d] || {};
-        const decDate = dec.dt || item.dt || '';
-        if (item.d && !decreeMeta.has(item.d)) decreeMeta.set(item.d, decDate);
-        const searchStr = `${item.n || ''} ${item.d || ''}`;
-        const tokens = tokenizeForSearch(searchStr);
-        records.push({
-          entity: 'person',
-          name: item.n || '',
-          category: item.c || 'other',
-          award: item.a || CATEGORY_LABELS[item.c] || 'Державна нагорода',
-          decree: item.d || '',
-          decreeDate: decDate,
-          year: extractYear(decDate, item.d),
-          position: item.p || '',
-          grounds: item.g || dec.g || '',
-          posthumous: Boolean(item.pm),
-          dep: item.dep || null,
-          tokens,
-          stems: tokens.map(stemUkToken),
-        });
+      // 1. People (merged from all loaded year chunks)
+      for (const awardsData of responses) {
+        if (awardsData.rnboAsOf) {
+          state.rnboAsOf = formatDateUa(awardsData.rnboAsOf);
+        }
+        const decrees = awardsData.decrees || {};
+        for (const item of awardsData.items || []) {
+          const dec = decrees[item.d] || {};
+          const decDate = dec.dt || item.dt || '';
+          if (item.d && !decreeMeta.has(item.d)) decreeMeta.set(item.d, decDate);
+          const searchStr = `${item.n || ''} ${item.d || ''}`;
+          const tokens = tokenizeForSearch(searchStr);
+          records.push({
+            entity: 'person',
+            name: item.n || '',
+            category: item.c || 'other',
+            award: item.a || CATEGORY_LABELS[item.c] || 'Державна нагорода',
+            decree: item.d || '',
+            decreeDate: decDate,
+            year: extractYear(decDate, item.d),
+            position: item.p || '',
+            grounds: item.g || dec.g || '',
+            posthumous: Boolean(item.pm),
+            dep: item.dep || null,
+            tokens,
+            stems: tokens.map(stemUkToken),
+          });
+        }
       }
 
       // 2. Military units (from summary.json)
