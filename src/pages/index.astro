@@ -378,10 +378,9 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
     align-items: start;
   }
 
-  /* Sidebar */
+  /* Sidebar (scrolls naturally with page) */
   .filters-sidebar {
-    position: sticky;
-    top: calc(var(--header-h) + 1rem);
+    min-width: 0;
   }
 
   .filters-drawer-summary {
