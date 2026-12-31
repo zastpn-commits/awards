@@ -716,8 +716,7 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 0.35rem 0.85rem;
+    gap: 0.3rem 0.6rem;
   }
 
   :global(.result-name) {
@@ -728,33 +727,22 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
     line-height: 1.35;
   }
 
-  :global(.result-badges) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
   :global(.badge) {
     display: inline-flex;
     align-items: center;
-    padding: 0.12rem 0.45rem;
+    padding: 0.1rem 0.42rem;
     font-size: 0.74rem;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.25;
     border-radius: 2px;
     border: 1px solid transparent;
+    flex-shrink: 0;
   }
 
   :global(.badge--posthumous) {
     background-color: var(--sober-bg);
     border-color: var(--sober-border);
     color: var(--sober-ink);
-  }
-
-  :global(.badge--entity) {
-    background-color: var(--flag-yellow-soft);
-    border-color: var(--flag-yellow-border);
-    color: var(--ink);
   }
 
   :global(.result-award-title) {

@@ -34,11 +34,6 @@ const CATEGORY_LABELS = {
   place_honor: 'Почесні відзнаки міст і громад',
 };
 
-const ENTITY_BADGES = {
-  unit: 'Військова частина',
-  place: 'Місто / громада',
-};
-
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -467,17 +462,8 @@ export function initRegistryApp({ base, units = [], places = [] }) {
     const head = el('div', 'result-head');
     head.appendChild(el('h3', 'result-name', rec.name));
 
-    const badges = [];
-    if (ENTITY_BADGES[rec.entity]) {
-      badges.push(el('span', 'badge badge--entity', ENTITY_BADGES[rec.entity]));
-    }
     if (rec.posthumous) {
-      badges.push(el('span', 'badge badge--posthumous', 'посмертно'));
-    }
-    if (badges.length > 0) {
-      const wrap = el('div', 'result-badges');
-      for (const b of badges) wrap.appendChild(b);
-      head.appendChild(wrap);
+      head.appendChild(el('span', 'badge badge--posthumous', 'посмертно'));
     }
     card.appendChild(head);
 
