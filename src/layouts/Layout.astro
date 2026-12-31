@@ -1,0 +1,146 @@
+---
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+  updatedAt?: string;
+}
+
+const {
+  title = 'Реєстр державних нагород України (beta)',
+  description = 'Пошук за ПІБ у нагородних указах Президента України за 2026 рік, почесні відзнаки військових частин і міст, а також відомості про позбавлення державних нагород із Державного реєстру санкцій РНБО.',
+  updatedAt = '31.12.2026',
+} = Astro.props;
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
+const fontFaceCss = `
+@font-face {
+  font-family: 'Zakon';
+  src: url('${base}fonts/Zakon-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Zakon';
+  src: url('${base}fonts/Zakon-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Road UI';
+  src: url('${base}fonts/road-ui/RoadUI-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Road UI';
+  src: url('${base}fonts/road-ui/RoadUI-Oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Road UI';
+  src: url('${base}fonts/road-ui/RoadUI-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Road UI';
+  src: url('${base}fonts/road-ui/RoadUI-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Road UI';
+  src: url('${base}fonts/road-ui/RoadUI-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+`;
+---
+
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="googlebot" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <style is:inline set:html={fontFaceCss}></style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Перейти до основного змісту</a>
+    <div class="flag-bar" aria-hidden="true">
+      <span class="flag-bar-blue"></span>
+      <span class="flag-bar-yellow"></span>
+    </div>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href={base}>
+          <span class="brand-title">Реєстр державних нагород</span>
+          <span class="beta-badge" aria-label="Бета-версія">beta</span>
+        </a>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div>
+            <div class="footer-meta">
+              <span>
+                Ліцензія даних і коду:
+                <a
+                  href="https://creativecommons.org/licenses/by/4.0/deed.uk"
+                  target="_blank"
+                  rel="noopener noreferrer">CC BY 4.0</a
+                >
+              </span>
+              <span>Оновлено: <span class="mono">{updatedAt}</span></span>
+            </div>
+            <p class="footer-note">
+              Шрифт Road UI — Mint Type / «Агенти змін» (<a
+                href="https://github.com/agentyzmin/Road-UI-Font"
+                target="_blank"
+                rel="noopener noreferrer">CC BY-ND 4.0</a
+              >).
+            </p>
+          </div>
+          <div class="footer-links" aria-label="Джерела даних">
+            <a href="https://data.rada.gov.ua/open/data/zak" target="_blank" rel="noopener noreferrer"
+              >Відкриті дані ВРУ</a
+            >
+            <a href="https://www.president.gov.ua/documents/decrees" target="_blank" rel="noopener noreferrer"
+              >Офіційне представництво Президента України</a
+            >
+            <a href="https://drs.nsdc.gov.ua/" target="_blank" rel="noopener noreferrer"
+              >Державний реєстр санкцій РНБО</a
+            >
+          </div>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

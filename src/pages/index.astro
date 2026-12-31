@@ -1,0 +1,754 @@
+---
+import Layout from '../layouts/Layout.astro';
+import summary from '../data/summary.json';
+import { formatDateUa } from '../lib/search-utils.mjs';
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
+const { counts, units, places, updatedAt, rnboAsOfDate } = summary;
+const fmt = new Intl.NumberFormat('uk-UA');
+const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
+---
+
+<Layout updatedAt={updatedAt}>
+  <section class="hero">
+    <div class="container">
+      <h1 class="hero-title">
+        Реєстр державних нагород
+        <span class="flag-word">
+          України<svg
+            class="inline-flag"
+            viewBox="0 0 3 2"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect width="3" height="1" fill="#0057B7"></rect>
+            <rect y="1" width="3" height="1" fill="#FFD700"></rect>
+          </svg>
+        </span>
+      </h1>
+      <p class="hero-lead">
+        Пошук за ПІБ у відкритих нагородних указах Президента України за 2026 рік та у відомостях про
+        позбавлення державних нагород із Державного реєстру санкцій РНБО.
+      </p>
+
+      <dl class="stats-strip" aria-label="Обсяг даних у реєстрі">
+        <div class="stat-item">
+          <dt>Нагороджень (2026)</dt>
+          <dd class="mono">{fmt.format(counts.personAwards)}</dd>
+        </div>
+        <div class="stat-item">
+          <dt>Указів (2026)</dt>
+          <dd class="mono">{fmt.format(counts.personDecrees)}</dd>
+        </div>
+        <div class="stat-item">
+          <dt>Позбавлень (РНБО)</dt>
+          <dd class="mono">{fmt.format(counts.deprivationsTotal)}</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="registry-workspace">
+    <div class="container">
+      <div class="tabs-bar" role="tablist" aria-label="Розділи реєстру">
+        <button
+          type="button"
+          role="tab"
+          id="tab-search"
+          class="tab-btn"
+          aria-selected="true"
+          tabindex="0"
+          data-panel="panel-search"
+          data-hash="search"
+        >
+          Пошук за ПІБ
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-units"
+          class="tab-btn"
+          aria-selected="false"
+          tabindex="-1"
+          data-panel="panel-units"
+          data-hash="units"
+        >
+          Військові частини
+          <span class="tab-count mono">{counts.unitAwards}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-places"
+          class="tab-btn"
+          aria-selected="false"
+          tabindex="-1"
+          data-panel="panel-places"
+          data-hash="places"
+        >
+          Міста та громади
+          <span class="tab-count mono">{counts.placeAwards}</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: Person Search -->
+      <div id="panel-search" role="tabpanel" aria-labelledby="tab-search" class="tab-panel">
+        <div class="search-controls">
+          <label class="sr-only" for="person-search-input">Пошук за прізвищем, ім’ям або по батькові</label>
+          <div class="search-input-wrap">
+            <input
+              id="person-search-input"
+              class="search-input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Прізвище або ПІБ (наприклад: Шевченко, Коваленко, Мельник)"
+            />
+            <button
+              type="button"
+              id="person-search-clear"
+              class="search-clear"
+              aria-label="Очистити пошук"
+              hidden
+            >
+              Очистити
+            </button>
+          </div>
+
+          <div class="filters-row">
+            <div class="scope-group" role="group" aria-label="Джерело записів">
+              <button type="button" class="pill-btn" data-scope="all" aria-pressed="true">
+                Усі записи
+              </button>
+              <button type="button" class="pill-btn" data-scope="awards" aria-pressed="false">
+                Нагородження (2026)
+              </button>
+              <button type="button" class="pill-btn" data-scope="deprivations" aria-pressed="false">
+                Позбавлення (РНБО)
+              </button>
+            </div>
+
+            <div class="select-wrap">
+              <label class="sr-only" for="award-category-filter">Тип нагороди</label>
+              <select id="award-category-filter" class="filter-select">
+                <option value="all">Усі типи нагород</option>
+                <option value="hero">Звання Герой України</option>
+                <option value="order">Ордени</option>
+                <option value="medal">Медалі</option>
+                <option value="title">Почесні звання</option>
+                <option value="distinction">Відзнаки Президента</option>
+                <option value="prize">Державні та Національні премії</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <p id="search-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="search-results" class="results-list"></div>
+
+        <div id="load-more-wrap" class="load-more-wrap" hidden>
+          <button type="button" id="load-more-btn" class="load-more-btn">Показати ще</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: Military Units -->
+      <div id="panel-units" role="tabpanel" aria-labelledby="tab-units" class="tab-panel" hidden>
+        <div class="panel-intro">
+          <h2>Почесна відзнака Президента України «За мужність та відвагу»</h2>
+          <p>
+            Військові частини, відзначені у 2026 році за відкритими указами в базі Верховної Ради
+            України. Почесні найменування військових частин сюди не включаються.
+          </p>
+        </div>
+
+        <div class="search-controls">
+          <label class="sr-only" for="units-filter-input">Фільтр військових частин</label>
+          <input
+            id="units-filter-input"
+            class="search-input"
+            type="search"
+            autocomplete="off"
+            placeholder="Номер бригади, назва частини або номер указу"
+          />
+        </div>
+
+        <p id="units-status" class="status-line" role="status" aria-live="polite">
+          Усього відзначено у 2026 році: {units.length}
+        </p>
+
+        <div id="units-list" class="results-list">
+          {
+            units.map((u) => (
+              <article class="result-row" data-search={`${u.unit} ${u.decreeNumber}`}>
+                <h3 class="result-name">{u.unit}</h3>
+                <div class="result-footer">
+                  <a
+                    class="decree-link"
+                    href={u.decreeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Указ Президента України № <span class="mono">{u.decreeNumber}</span> від{' '}
+                    <span class="mono">{formatDateUa(u.decreeDate)}</span>
+                  </a>
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+
+      <!-- TAB 3: Cities & Communities -->
+      <div id="panel-places" role="tabpanel" aria-labelledby="tab-places" class="tab-panel" hidden>
+        <div class="panel-intro">
+          <h2>Почесні відзнаки для міст, громад та народів</h2>
+          <p>
+            «Місто-герой України», «Місто-рятівник», «Громада-рятівник» (укази додаватимуться в міру
+            публікації) та «Вдячність Українського народу» за 2026 рік.
+          </p>
+        </div>
+
+        {
+          placeTypes.length > 1 && (
+            <div class="filters-row filters-row--places">
+              <div class="scope-group" role="group" aria-label="Тип почесної відзнаки">
+                <button type="button" class="pill-btn" data-place-type="all" aria-pressed="true">
+                  Усі відзнаки ({places.length})
+                </button>
+                {placeTypes.map((pt) => (
+                  <button type="button" class="pill-btn" data-place-type={pt} aria-pressed="false">
+                    {pt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
+        }
+
+        <p id="places-status" class="status-line" role="status" aria-live="polite">
+          Усього відзнак у 2026 році: {places.length}
+        </p>
+
+        <div id="places-list" class="results-list">
+          {
+            places.map((p) => (
+              <article class="result-row" data-award-type={p.awardType}>
+                <h3 class="result-name">{p.recipient}</h3>
+                <p class="result-award-title">{p.awardType}</p>
+                {p.grounds && <p class="result-grounds">{p.grounds}</p>}
+                <div class="result-footer">
+                  <a
+                    class="decree-link"
+                    href={p.decreeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Указ Президента України № <span class="mono">{p.decreeNumber}</span> від{' '}
+                    <span class="mono">{formatDateUa(p.decreeDate)}</span>
+                  </a>
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3-Column Context Block (Опис | Методологія | Навіщо це зроблено) -->
+  <section class="context-section" aria-label="Про проєкт та методологію">
+    <div class="container">
+      <div class="context-grid">
+        <div class="context-col">
+          <h2>Опис</h2>
+          <p>
+            Перша публічна бета-версія відкритого реєстру державних нагород України. Вона охоплює
+            опубліковані нагородні укази Президента України за 2026 рік (ордени, медалі, звання Герой
+            України, почесні звання, відзнаки Президента України, державні та національні премії),
+            почесні відзнаки для військових частин і міст, а також відомості про позбавлення
+            державних нагород.
+          </p>
+          <p>
+            Пошук за ПІБ працює водночас по нагородженнях 2026 року та по всьому реєстру позбавлень
+            РНБО — зокрема щодо осіб, які отримали нагороди в попередні роки.
+          </p>
+        </div>
+
+        <div class="context-col">
+          <h2>Методологія</h2>
+          <p>
+            Тексти та метадані указів за 2026 рік зібрано з
+            <a href="https://data.rada.gov.ua/open/data/zak" target="_blank" rel="noopener noreferrer"
+              >порталу відкритих даних та API Верховної Ради України</a
+            >. У базі Верховної Ради України можливі значні затримки публікації окремих указів
+            Президента України, а таємні й неопубліковані укази в реєстрі відсутні.
+          </p>
+          <p>
+            Дані про позбавлення державних нагород сформовано на основі вивантаження
+            <a href="https://drs.nsdc.gov.ua/" target="_blank" rel="noopener noreferrer"
+              >Державного реєстру санкцій РНБО України</a
+            > станом на <span class="mono">{rnboAsOfDate}</span>.
+          </p>
+          <p>
+            У реєстрі зазначається дата підписання відповідного указу Президента України — вона може
+            відрізнятися від дати фактичного вручення нагороди. Нормативні акти, укази про внесення
+            змін і почесні найменування військових частин виключено з вибірки нагороджень.
+          </p>
+        </div>
+
+        <div class="context-col">
+          <h2>Навіщо це зроблено</h2>
+          <p>
+            В Україні немає єдиного машиночитаного державного реєстру нагороджених осіб із простим
+            пошуком за прізвищем і зведеною перевіркою позбавлення нагород. Укази публікуються
+            розрізненими текстовими документами, що ускладнює перевірку для журналістів, дослідників,
+            правників і громадян.
+          </p>
+          <p>
+            Проєкт створено як відкриту ініціативу в межах
+            <a href="https://zolotar.team/" target="_blank" rel="noopener noreferrer">zolotar.team</a>
+            із планом поступового розширення бази на попередні роки (1991–2025) та додавання
+            аналітики.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Layout>
+
+<script define:vars={{ base }} is:inline>
+  window.__AWARDS_BASE__ = base;
+</script>
+
+<script>
+  import { initRegistryApp } from '../scripts/registry-app.mjs';
+  initRegistryApp({ base: (window as any).__AWARDS_BASE__ || '/awards/' });
+</script>
+
+<style>
+  .hero {
+    padding-block: clamp(1.5rem, 3.2vw, 2.25rem) clamp(1.15rem, 2.4vw, 1.65rem);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .hero-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.65rem, 3.8vw, 2.35rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .hero-lead {
+    margin: 0.65rem 0 0;
+    font-size: clamp(0.94rem, 1.6vw, 1.02rem);
+    color: var(--ink-secondary);
+    line-height: 1.55;
+  }
+
+  .stats-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem 2.25rem;
+    margin: 1.15rem 0 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .stat-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .stat-item dt {
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+    margin: 0;
+  }
+
+  .stat-item dd {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .registry-workspace {
+    padding-top: 1.15rem;
+  }
+
+  /* Accessible single-row scrolling tabs */
+  .tabs-bar {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    scroll-snap-type: inline proximity;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 1.25rem;
+    scrollbar-width: none;
+  }
+
+  .tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-btn {
+    position: relative;
+    flex: none;
+    scroll-snap-align: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.7rem 1rem;
+    font-family: var(--font-sans);
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 150ms ease;
+  }
+
+  .tab-btn:hover {
+    color: var(--ink);
+  }
+
+  .tab-btn[aria-selected='true'] {
+    color: var(--accent);
+  }
+
+  .tab-btn[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: 3px solid var(--accent);
+  }
+
+  .tab-count {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+
+  .tab-btn[aria-selected='true'] .tab-count {
+    color: var(--accent);
+  }
+
+  .panel-intro {
+    margin-bottom: 1.15rem;
+  }
+
+  .panel-intro h2 {
+    margin: 0 0 0.3rem;
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .panel-intro p {
+    margin: 0;
+    font-size: 0.92rem;
+    color: var(--ink-secondary);
+  }
+
+  .search-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .search-input {
+    width: 100%;
+    padding: 0.8rem 1rem;
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    color: var(--ink);
+    background-color: var(--bg);
+    border: 1.5px solid #c9d0dd;
+    border-radius: 2px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .search-input-wrap .search-input {
+    padding-right: 6.5rem;
+  }
+
+  .search-input-wrap .search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    outline: none;
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 0.55rem;
+    padding: 0.35rem 0.65rem;
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--ink-secondary);
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  .search-clear:hover {
+    color: var(--ink);
+    border-color: var(--ink-muted);
+  }
+
+  .filters-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+  }
+
+  .filters-row--places {
+    margin-bottom: 0.5rem;
+  }
+
+  .scope-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .pill-btn {
+    padding: 0.42rem 0.82rem;
+    font-family: var(--font-sans);
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--ink-secondary);
+    background-color: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .pill-btn:hover {
+    border-color: var(--ink-muted);
+    color: var(--ink);
+  }
+
+  .pill-btn[aria-pressed='true'] {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+
+  .filter-select {
+    padding: 0.44rem 0.75rem;
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    color: var(--ink);
+    background-color: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+  }
+
+  .filter-select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .status-line {
+    margin: 0.9rem 0 0.75rem;
+    font-size: 0.88rem;
+    color: var(--ink-muted);
+  }
+
+  /* Clean Swiss list without heavy card boxes or colored left stripes */
+  .results-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--rule);
+  }
+
+  .results-list:empty {
+    border-top: 0;
+  }
+
+  :global(.result-row) {
+    padding-block: 1rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  :global(.result-row--deprivation) {
+    padding-inline: 1rem;
+    background-color: var(--danger-soft);
+  }
+
+  :global(.result-head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem 0.85rem;
+  }
+
+  :global(.result-name) {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.35;
+  }
+
+  :global(.result-badges) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  :global(.badge) {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.48rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    border-radius: 2px;
+    border: 1px solid transparent;
+  }
+
+  :global(.badge--posthumous) {
+    background-color: var(--sober-bg);
+    border-color: var(--sober-border);
+    color: var(--sober-ink);
+  }
+
+  :global(.badge--deprived) {
+    background-color: #ffffff;
+    border-color: var(--danger-border);
+    color: var(--danger);
+  }
+
+  :global(.badge--deprived-expired) {
+    background-color: var(--sober-bg);
+    border-color: var(--sober-border);
+    color: var(--sober-ink);
+  }
+
+  :global(.result-award-title) {
+    margin: 0.35rem 0 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  :global(.result-alt-names) {
+    margin: 0.25rem 0 0;
+    font-size: 0.83rem;
+    color: var(--ink-muted);
+  }
+
+  :global(.result-meta-line) {
+    margin: 0.3rem 0 0;
+    font-size: 0.88rem;
+    color: var(--ink-secondary);
+  }
+
+  :global(.result-meta-items) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.25rem;
+    margin: 0.3rem 0 0;
+    font-size: 0.86rem;
+    color: var(--ink-secondary);
+  }
+
+  :global(.result-grounds) {
+    margin: 0.35rem 0 0;
+    font-size: 0.84rem;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  :global(.result-footer) {
+    margin-top: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    font-size: 0.82rem;
+  }
+
+  :global(.decree-link) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  :global(.decree-link:hover) {
+    color: var(--accent-hover);
+  }
+
+  :global(.rnbo-asof) {
+    color: var(--ink-muted);
+    font-size: 0.78rem;
+  }
+
+  .load-more-wrap {
+    margin-top: 1.25rem;
+    display: flex;
+    justify-content: center;
+  }
+
+  .load-more-btn {
+    padding: 0.65rem 1.35rem;
+    font-family: var(--font-sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--accent);
+    background-color: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .load-more-btn:hover {
+    background-color: var(--accent);
+    color: #ffffff;
+  }
+
+  @media (max-width: 720px) {
+    .stats-strip {
+      gap: 0.45rem 1.5rem;
+    }
+
+    .filters-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .filter-select {
+      width: 100%;
+    }
+  }
+</style>

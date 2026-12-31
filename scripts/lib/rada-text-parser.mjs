@@ -1,0 +1,532 @@
+/**
+ * Parser for Verkhovna Rada Presidential award decree plain-text files (.txt).
+ * Handles:
+ * - Standard single-line person entries ("SURNAME Given Patronymic — position")
+ * - 4-line tabular blocks ("SURNAME\nGiven Patronymic\n—\nposition", e.g. 124/2026, 373/2026, 375/2026)
+ * - Single-person inline decrees (Hero of Ukraine, individual orders/distinctions)
+ * - Multi-person comma-separated laureates (Shevchenko/Dovzhenko prizes, e.g. 220/2026, 935/2026)
+ * - Collective works with sub-grounds (Paton prize, e.g. 1136/2026)
+ * - Posthumous markers "(посмертно)"
+ * - Military unit honors ("За мужність та відвагу")
+ * - City/community/nation honors ("Місто-герой України", "Місто-рятівник", etc.)
+ */
+
+import { extractPlaceAwardType } from './rada-classifier.mjs';
+
+const DASH_ONLY_RE = /^[\u2014\u2013\-–—]+$/;
+const DASH_SEP_RE = /\s+[\u2014\u2013\-]\s+/;
+const POSTHUMOUS_RE = /\(\s*посмертно\s*\)?/i;
+const POSTHUMOUS_REPLACE_RE = /\(\s*посмертно\s*\)?/gi;
+
+// ALL-CAPS surname (Cyrillic, allowing hyphen, apostrophe, spaces for compound surnames like "ДЕ ЛА КРУС")
+const UPPER_SURNAME_LINE_RE =
+  /^[А-ЯІЇЄҐA-Z][А-ЯІЇЄҐA-Z'’ʼ\-]+(?:\s+[А-ЯІЇЄҐA-Z][А-ЯІЇЄҐA-Z'’ʼ\-]+){0,2}$/;
+
+// Inline person start: SURNAME Given [Patronymic]
+const PERSON_LINE_RE =
+  /^(?:[\u2014\u2013\-•]\s*)?([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,3})(.*)$/;
+
+// Non-award trailing administrative clauses
+const ADMIN_CLAUSE_RE =
+  /^(?:\d+\.\s*)?(?:Установити\s+розмір|Цей\s+Указ\s+набирає\s+чинності|Кабінету\s+Міністрів|Міністерству\s+)/i;
+
+// Regional or branch subheaders inside award decrees (not person names)
+const SUBHEADER_RE =
+  /^(?:по\s+.+області|по\s+м\.\s*Києву|у\s+(?:Збройних\s+Силах|Національній\s+гвардії|Державній\s+прикордонній|Службі\s+безпеки|Національній\s+поліції|Державній\s+службі|Державній\s+спеціальній|Управлінні\s+державної|Головному\s+управлінні))/i;
+
+function cleanText(s) {
+  return String(s || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripTrailingPunct(s) {
+  return cleanText(s).replace(/[.;,:\s]+$/, '').trim();
+}
+
+export function categorizeAwardName(awardName) {
+  const a = (awardName || '').toLowerCase();
+  if (a.includes('герой україни') || a.includes('золота зірка') || a.includes('орден держави')) {
+    return 'hero';
+  }
+  if (a.includes('премі')) return 'prize';
+  if (a.includes('почесне звання') || a.includes('мати-героїня') || a.includes('заслужен') || a.includes('народн')) {
+    return 'title';
+  }
+  if (a.includes('відзнак') || a.includes('хрест бойових заслуг') || a.includes('майбутнє україни') || a.includes('золоте серце') || a.includes('національна легенда')) {
+    return 'distinction';
+  }
+  if (a.includes('орден')) return 'order';
+  if (a.includes('медал')) return 'medal';
+  return 'other';
+}
+
+function normalizeAwardLabel(raw) {
+  let s = cleanText(raw)
+    .replace(/^\d+\.\s*/, '')
+    .replace(/^(?:Нагородити|Присвоїти|Присудити|Відзначити)\s+/i, '')
+    .replace(/[:;.]+$/, '')
+    .trim();
+  // Capitalize first letter nicely
+  if (s.length > 0) {
+    s = s[0].toUpperCase() + s.slice(1);
+  }
+  return s;
+}
+
+function extractBodyLines(rawText) {
+  const lines = String(rawText || '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => cleanText(l))
+    .filter(Boolean);
+
+  // Trim footer starting at "Президент України"
+  const footerIdx = lines.findIndex((l) => /^Президент\s+України$/i.test(l));
+  const content = footerIdx >= 0 ? lines.slice(0, footerIdx) : lines;
+
+  // Find "постановляю:"
+  const postIdx = content.findIndex((l) => /постановляю\s*:?$/i.test(l));
+  let grounds = '';
+  let body = content;
+
+  if (postIdx >= 0) {
+    // Grounds is usually line(s) right before/at postIdx, after the decree title (index 2)
+    const preambleLines = content.slice(Math.min(3, postIdx), postIdx + 1);
+    grounds = cleanText(preambleLines.join(' '))
+      .replace(/,?\s*постановляю\s*:?$/i, '')
+      .trim();
+    body = content.slice(postIdx + 1);
+  }
+
+  return { grounds, body };
+}
+
+/**
+ * Parses a military unit honor decree ("За мужність та відвагу").
+ */
+export function parseUnitDecree(rawText, meta) {
+  const { grounds, body } = extractBodyLines(rawText);
+  const units = [];
+
+  for (const line of body) {
+    if (ADMIN_CLAUSE_RE.test(line)) continue;
+    const m =
+      /Відзначити\s+почесною\s+відзнакою\s+[«"„“']?За\s+мужність\s+та\s+відвагу[»"”']?\s+(.+)/i.exec(
+        line
+      );
+    if (m) {
+      const rest = stripTrailingPunct(m[1]);
+      if (rest && rest !== ':') {
+        units.push(rest);
+      }
+      continue;
+    }
+    // Bullet or continuation unit line when header ended with ":"
+    if (
+      units.length === 0 &&
+      !/^Відзначити/i.test(line) &&
+      /(бригад|полк|батальйон|загін|центр|дивізіон|командування|корпус|управління|крило|частин|військов|флот|ескадриль)/i.test(
+        line
+      )
+    ) {
+      units.push(stripTrailingPunct(line.replace(/^[\u2014\u2013\-•]\s*/, '')));
+    } else if (
+      /^(?:\d+\.\s*|[\u2014\u2013\-•]\s*)?(?:\d+\s+|окрем|національн|прикордон|військов)/i.test(
+        line
+      ) &&
+      !line.startsWith('Цей Указ')
+    ) {
+      // Multi-unit decree where lines list units after "Відзначити почесною відзнакою ...:"
+      const cleaned = stripTrailingPunct(line.replace(/^(?:\d+\.\s*|[\u2014\u2013\-•]\s*)/, ''));
+      if (cleaned && !units.includes(cleaned)) {
+        units.push(cleaned);
+      }
+    }
+  }
+
+  return units.map((unit) => ({
+    unit,
+    decreeNumber: meta.nreg,
+    decreeDate: meta.date,
+    decreeUrl: meta.url,
+    grounds,
+  }));
+}
+
+/**
+ * Parses a city / community / nation honor decree.
+ */
+export function parsePlaceDecree(rawText, meta) {
+  const { grounds, body } = extractBodyLines(rawText);
+  const awardType = extractPlaceAwardType(meta.nazva) || 'Почесна відзнака Президента України';
+  let recipient = '';
+
+  for (const line of body) {
+    if (ADMIN_CLAUSE_RE.test(line)) continue;
+    const m =
+      /(?:Присвоїти|Відзначити)\s+почесн(?:у|ою)\s+відзнак(?:у|ою)\s+[«"„“']?(?:Місто-герой\s+України|Місто-рятівник|Громада-рятівник|Вдячність\s+Українського\s+народу)[»"”']?\s+(.+)/i.exec(
+        line
+      );
+    if (m) {
+      recipient = stripTrailingPunct(m[1]);
+      break;
+    }
+  }
+
+  if (!recipient) {
+    // Fallback to title
+    const tm =
+      /[«"„“']?(?:Місто-герой\s+України|Місто-рятівник|Громада-рятівник|Вдячність\s+Українського\s+народу)[»"”']?\s+(.+)/i.exec(
+        meta.nazva || ''
+      );
+    if (tm) recipient = stripTrailingPunct(tm[1]);
+  }
+
+  // Capitalize first letter of recipient ("місту Запоріжжя" -> "Місту Запоріжжя")
+  if (recipient) {
+    recipient = recipient[0].toUpperCase() + recipient.slice(1);
+  }
+
+  return {
+    awardType,
+    recipient: recipient || meta.nazva,
+    decreeNumber: meta.nreg,
+    decreeDate: meta.date,
+    decreeUrl: meta.url,
+    grounds,
+  };
+}
+
+function isAwardHeaderLine(line) {
+  return /^(?:\d+\.\s*)?(?:Нагородити|Присвоїти|Присудити)\s+/i.test(line);
+}
+
+function isQuotedAllCapsTitle(line) {
+  return /^[«"„“][А-ЯІЇЄҐ\s’'«»"\-–—,()]+[»"”]$/.test(line) && line.length >= 6;
+}
+
+function parsePositionAndPosthumous(rawPos) {
+  let pos = cleanText(rawPos);
+  const posthumous = POSTHUMOUS_RE.test(pos);
+  pos = pos.replace(POSTHUMOUS_REPLACE_RE, '').trim();
+  pos = stripTrailingPunct(pos).replace(/^[\u2014\u2013\-]\s*/, '').trim();
+  return { position: pos || undefined, posthumous };
+}
+
+/**
+ * Extracts multiple laureates from a single paragraph like Shevchenko (220/2026) or Dovzhenko (935/2026) prizes.
+ */
+function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta) {
+  const results = [];
+  // Split off trailing ", – за ..." or "– за ..." work description if present
+  let workGrounds = subGrounds;
+  let peoplePart = text;
+  const workMatch = /(?:,\s*|\s+)[\u2014\u2013\-]\s+(за\s+.+)$/i.exec(text);
+  if (workMatch) {
+    workGrounds = stripTrailingPunct(workMatch[1]);
+    peoplePart = text.slice(0, workMatch.index).trim();
+  }
+
+  // Match all occurrences of ALL-CAPS SURNAME + Given [+ Patronymic]
+  const re =
+    /([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,2})/g;
+
+  const matches = [];
+  let m;
+  while ((m = re.exec(peoplePart)) !== null) {
+    const surname = m[1];
+    if (
+      /^(?:США|НАН|ЗСУ|МВС|СБУ|КПІ|ТОВ|АТ|ДУ|КЗ|НТУУ|І|ІІ|ІІІ|IV|V|VI|VII|VIII|IX|X)$/i.test(
+        surname
+      )
+    ) {
+      continue;
+    }
+    matches.push({
+      index: m.index,
+      end: m.index + m[0].length,
+      name: `${surname} ${m[2]}`.trim(),
+    });
+  }
+
+  if (matches.length === 0) return results;
+
+  // Detect prefix-role format ("режисерці ЖУРБІ ..., оператору ЛЮБАРСЬКОМУ ...")
+  // vs postfix-role format ("ГАУК ..., ЛІСОВІЙ ..., кураторам виставки")
+  const textBeforeFirst = peoplePart.slice(0, matches[0].index).trim();
+  const textAfterLast = peoplePart.slice(matches[matches.length - 1].end).replace(/^[,;.\s]+/, '').trim();
+  const isPrefixRoleList =
+    matches.length > 1 && textBeforeFirst.length > 0 && textAfterLast.length === 0;
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const prevEnd = i === 0 ? 0 : matches[i - 1].end;
+    const nextStart = i + 1 < matches.length ? matches[i + 1].index : peoplePart.length;
+
+    const before = peoplePart.slice(prevEnd, cur.index);
+    const after = peoplePart.slice(cur.end, nextStart);
+
+    let rawPos = '';
+    if (isPrefixRoleList) {
+      if (i === 0) {
+        const roleM = /(?:[\u2014\u2013\-:]\s*)([^,:;\u2014\u2013]+)$/.exec(before);
+        rawPos = roleM ? roleM[1] : before;
+      } else {
+        const roleM = /(?:[,;]\s*|\s+та\s+|\s+і\s+)([^,;]+)$/.exec(before);
+        rawPos = roleM ? roleM[1] : before;
+      }
+    } else if (DASH_SEP_RE.test(after)) {
+      rawPos = after.replace(/^\s*[\u2014\u2013\-]\s*/, '').replace(/[,;.]\s*$/, '');
+    } else if (/^\s*,\s*[^,]+/.test(after)) {
+      rawPos = after.replace(/^\s*,\s*/, '').replace(/[,;.]\s*$/, '');
+    } else if (matches.length === 1) {
+      rawPos = after;
+    }
+
+    const { position, posthumous } = parsePositionAndPosthumous(
+      (rawPos || '') + (POSTHUMOUS_RE.test(after) ? ' (посмертно)' : '')
+    );
+
+    results.push({
+      n: cur.name,
+      a: currentAward,
+      c: categorizeAwardName(currentAward),
+      p: position,
+      g: workGrounds || undefined,
+      d: meta.nreg,
+      pm: posthumous ? 1 : undefined,
+    });
+  }
+
+  // In postfix-role group lists ("ГАУК ..., ГРОЗОВСЬКІЙ ..., ЛІСОВІЙ ..., кураторам виставки"),
+  // propagate shared group role backward to preceding members without an individual role.
+  if (!isPrefixRoleList && results.length > 1) {
+    let sharedRole = undefined;
+    for (let i = results.length - 1; i >= 0; i--) {
+      if (results[i].p) {
+        sharedRole = results[i].p;
+      } else if (sharedRole) {
+        results[i].p = sharedRole;
+      }
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Parses a person-award Presidential decree into structured recipient entries.
+ */
+export function parsePersonDecree(rawText, meta) {
+  const { grounds, body } = extractBodyLines(rawText);
+  const items = [];
+
+  let currentAward = normalizeAwardLabel(meta.nazva);
+  let subGrounds = '';
+  let i = 0;
+
+  while (i < body.length) {
+    const line = body[i];
+
+    if (ADMIN_CLAUSE_RE.test(line)) {
+      i++;
+      continue;
+    }
+
+    if (SUBHEADER_RE.test(line)) {
+      i++;
+      continue;
+    }
+
+    // Collective work sub-header (e.g. Paton Prize 1136/2026: "– за роботу ...")
+    if (/^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(line)) {
+      subGrounds = stripTrailingPunct(line.replace(/^[\u2014\u2013\-]\s*/, ''));
+      i++;
+      continue;
+    }
+
+    // Check if this is an award header line
+    if (isAwardHeaderLine(line)) {
+      subGrounds = '';
+      // Does this line ALSO contain an inline recipient?
+      // e.g. "Присвоїти звання Герой України з удостоєнням ордена \"Золота Зірка\" СИДОРОВУ Максиму Ігоровичу — капітану поліції (посмертно)."
+      // or "1. Присудити Державну премію ... творчому колективу – режисерці ЖУРБІ Ользі ..."
+      const inlineMatch =
+        /([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,2})/.exec(
+          line
+        );
+
+      // Avoid matching "УКРАЇНИ ..." or Roman numerals "III ступеня" as a person!
+      const isRealInlinePerson =
+        inlineMatch &&
+        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
+          inlineMatch[1]
+        );
+
+      if (isRealInlinePerson) {
+        // Award name is everything before the person (or before "творчому колективу")
+        const cutIdx = line.search(/творчому\s+колективу/i);
+        const awardPart = line.slice(0, cutIdx > 0 ? cutIdx : inlineMatch.index);
+        currentAward = normalizeAwardLabel(awardPart);
+
+        const peopleSlice = line.slice(cutIdx > 0 ? cutIdx : inlineMatch.index);
+        const extracted = extractInlinePeopleFromClause(
+          peopleSlice,
+          currentAward,
+          subGrounds,
+          meta
+        );
+        items.push(...extracted);
+        i++;
+        continue;
+      }
+
+      // Pure award header line
+      currentAward = normalizeAwardLabel(line);
+      // If next line is a quoted ALL-CAPS title (e.g. "«ЗАСЛУЖЕНИЙ ПРАЦІВНИК ...»"), merge it!
+      if (i + 1 < body.length && isQuotedAllCapsTitle(body[i + 1])) {
+        const titlePart = cleanText(body[i + 1]);
+        currentAward = `${currentAward} ${titlePart}`.trim();
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+
+    // Standalone quoted ALL-CAPS honorific title (e.g. multiple titles in one decree:
+    // «ЗАСЛУЖЕНИЙ АРТИСТ УКРАЇНИ», «НАРОДНИЙ АРТИСТ УКРАЇНИ»)
+    if (isQuotedAllCapsTitle(line)) {
+      currentAward = `Почесне звання ${cleanText(line)}`;
+      subGrounds = '';
+      i++;
+      continue;
+    }
+
+    // Check Pattern D: Tabular block (1 to 4 name/marker lines followed by standalone dash "—" and position line)
+    // Handles standard 4-line blocks (124/2026), 5-line posthumous blocks ("SURNAME\nGiven\n(посмертно)\n—\nrank"),
+    // split 3-line names ("ЖЕРЕБЕЦЬКОГО\nОлега-Володимира\nАндрійовича\n—\nсолдата"),
+    // multi-line compound surnames ("ВАН ЗУЙЛЕНА\nВАН НЮВЕЛЬТА\nЕврарда\n-\n..."),
+    // ecclesiastical names ("ДУМЕНКА\nСергія Петровича\n(ЕПІФАНІЯ)\n—\n..."),
+    // and 1-line names before dash ("Фон ГАБСБУРГА-ЛОТРІНҐЕНА ...\n-\n...").
+    let tabularDashIdx = -1;
+    for (let k = i + 1; k <= Math.min(i + 4, body.length - 1); k++) {
+      const candidate = body[k];
+      if (DASH_ONLY_RE.test(candidate)) {
+        tabularDashIdx = k;
+        break;
+      }
+      if (
+        isAwardHeaderLine(candidate) ||
+        ADMIN_CLAUSE_RE.test(candidate) ||
+        SUBHEADER_RE.test(candidate) ||
+        isQuotedAllCapsTitle(candidate) ||
+        /^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(candidate)
+      ) {
+        break;
+      }
+    }
+
+    if (tabularDashIdx > i) {
+      const nameLines = body.slice(i, tabularDashIdx);
+      const nameJoined = cleanText(nameLines.join(' '));
+      const nextAfterDash = tabularDashIdx + 1 < body.length ? body[tabularDashIdx + 1] : '';
+      const hasPosLine =
+        Boolean(nextAfterDash) &&
+        !DASH_ONLY_RE.test(nextAfterDash) &&
+        !isAwardHeaderLine(nextAfterDash) &&
+        !ADMIN_CLAUSE_RE.test(nextAfterDash) &&
+        !SUBHEADER_RE.test(nextAfterDash) &&
+        !isQuotedAllCapsTitle(nextAfterDash);
+      const rawPos = hasPosLine ? nextAfterDash : '';
+      const hasPm = POSTHUMOUS_RE.test(nameJoined) || POSTHUMOUS_RE.test(rawPos);
+      const fullName = stripTrailingPunct(nameJoined.replace(POSTHUMOUS_REPLACE_RE, ''));
+      const { position } = parsePositionAndPosthumous(rawPos);
+
+      items.push({
+        n: fullName,
+        a: currentAward,
+        c: categorizeAwardName(currentAward),
+        p: position,
+        g: subGrounds || undefined,
+        d: meta.nreg,
+        pm: hasPm ? 1 : undefined,
+      });
+      i = hasPosLine ? tabularDashIdx + 2 : tabularDashIdx + 1;
+      continue;
+    }
+
+    // Also handle 2-line block without dash/position: [i] SURNAME, [i+1] Given Patronymic
+    if (
+      UPPER_SURNAME_LINE_RE.test(line) &&
+      i + 1 < body.length &&
+      /^[А-ЯІЇЄҐA-Z][а-яіїєґa-z'’ʼ\-]+(?:\s+[А-ЯІЇЄҐA-Z][а-яіїєґa-z'’ʼ\-]+){0,2}(?:\s*\(посмертно\))?[.,;]?$/.test(
+        body[i + 1]
+      )
+    ) {
+      const givenLine = body[i + 1];
+      const hasPm = POSTHUMOUS_RE.test(givenLine);
+      const fullName = stripTrailingPunct(
+        `${line} ${givenLine.replace(POSTHUMOUS_RE, '')}`
+      );
+      items.push({
+        n: fullName,
+        a: currentAward,
+        c: categorizeAwardName(currentAward),
+        g: subGrounds || undefined,
+        d: meta.nreg,
+        pm: hasPm ? 1 : undefined,
+      });
+      i += 2;
+      continue;
+    }
+
+    // Check Pattern C: Multi-person line OR prize laureate line with "– за ..." work grounds
+    const upperMatches = line.match(
+      /[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+/g
+    );
+    const hasWorkGrounds = /(?:,\s*|\s+)[\u2014\u2013\-]\s+за\s+/i.test(line);
+    if ((upperMatches && upperMatches.length >= 2) || (upperMatches && hasWorkGrounds)) {
+      const extracted = extractInlinePeopleFromClause(line, currentAward, subGrounds, meta);
+      if (extracted.length > 0) {
+        items.push(...extracted);
+        i++;
+        continue;
+      }
+    }
+
+    // Check Pattern E: Single-line entry ("SURNAME Given Patronymic — position")
+    const pm = PERSON_LINE_RE.exec(line);
+    if (pm) {
+      const surname = pm[1];
+      const given = pm[2];
+      const rest = pm[3] || '';
+      const fullName = cleanText(`${surname} ${given}`).replace(POSTHUMOUS_RE, '').trim();
+      const { position, posthumous } = parsePositionAndPosthumous(rest);
+
+      // Guard against false positives like "І. ..." or "УКРАЇНИ ..."
+      if (
+        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|КАБІНЕТУ|МІНІСТЕРСТВУ|ВЕРХОВНОЇ|КОМІТЕТУ)$/i.test(surname)
+      ) {
+        items.push({
+          n: fullName,
+          a: currentAward,
+          c: categorizeAwardName(currentAward),
+          p: position,
+          g: subGrounds || undefined,
+          d: meta.nreg,
+          pm: posthumous || POSTHUMOUS_RE.test(given) ? 1 : undefined,
+        });
+        i++;
+        continue;
+      }
+    }
+
+    // Unrecognized line — skip (e.g., introductory note or category label)
+    i++;
+  }
+
+  return { grounds, items };
+}

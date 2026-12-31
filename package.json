@@ -1,0 +1,22 @@
+{
+  "name": "ukraine-state-awards-registry",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "sync:rnbo": "node scripts/parse-rnbo.mjs",
+    "sync:rada": "node scripts/fetch-rada.mjs",
+    "build:data": "node scripts/build-data.mjs",
+    "sync:all": "node scripts/parse-rnbo.mjs && node scripts/fetch-rada.mjs && node scripts/build-data.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "astro": "^5.7.10"
+  }
+}

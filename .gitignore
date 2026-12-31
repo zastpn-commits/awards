@@ -1,0 +1,14 @@
+# Dependencies & build
+node_modules/
+dist/
+.astro/
+
+# Raw data & local caches (large files / not for git)
+*.csv
+data/raw/
+
+# Environment & OS
+.env
+.env.*
+.DS_Store
+Thumbs.db
