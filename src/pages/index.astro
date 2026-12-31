@@ -7,7 +7,7 @@ const base = import.meta.env.BASE_URL.endsWith('/')
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
 
-const { counts, units, places, updatedAt, rnboAsOfDate } = summary;
+const { counts, units, places, awardCatalog, updatedAt, rnboAsOfDate } = summary;
 const fmt = new Intl.NumberFormat('uk-UA');
 const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
 ---
@@ -30,8 +30,9 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
         </span>
       </h1>
       <p class="hero-lead">
-        Пошук за ПІБ у відкритих нагородних указах Президента України за 2026 рік та у відомостях про
-        позбавлення державних нагород із Державного реєстру санкцій РНБО.
+        Пошук за ПІБ і фільтр за кожною державною нагородою у відкритих указах Президента України
+        за 2026 рік. При збігу ПІБ із реєстром санкцій РНБО показується примітка з урахуванням
+        можливих тезок.
       </p>
 
       <dl class="stats-strip" aria-label="Обсяг даних у реєстрі">
@@ -42,10 +43,6 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
         <div class="stat-item">
           <dt>Указів (2026)</dt>
           <dd class="mono">{fmt.format(counts.personDecrees)}</dd>
-        </div>
-        <div class="stat-item">
-          <dt>Позбавлень (РНБО)</dt>
-          <dd class="mono">{fmt.format(counts.deprivationsTotal)}</dd>
         </div>
       </dl>
     </div>
@@ -64,7 +61,7 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
           data-panel="panel-search"
           data-hash="search"
         >
-          Пошук за ПІБ
+          Пошук і фільтр
         </button>
         <button
           type="button"
@@ -94,7 +91,7 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
         </button>
       </div>
 
-      <!-- TAB 1: Person Search -->
+      <!-- TAB 1: Person Search & Two-Level Award Filter -->
       <div id="panel-search" role="tabpanel" aria-labelledby="tab-search" class="tab-panel">
         <div class="search-controls">
           <label class="sr-only" for="person-search-input">Пошук за прізвищем, ім’ям або по батькові</label>
@@ -118,21 +115,9 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
             </button>
           </div>
 
-          <div class="filters-row">
-            <div class="scope-group" role="group" aria-label="Джерело записів">
-              <button type="button" class="pill-btn" data-scope="all" aria-pressed="true">
-                Усі записи
-              </button>
-              <button type="button" class="pill-btn" data-scope="awards" aria-pressed="false">
-                Нагородження (2026)
-              </button>
-              <button type="button" class="pill-btn" data-scope="deprivations" aria-pressed="false">
-                Позбавлення (РНБО)
-              </button>
-            </div>
-
-            <div class="select-wrap">
-              <label class="sr-only" for="award-category-filter">Тип нагороди</label>
+          <div class="filters-row filters-row--awards">
+            <div class="select-field">
+              <label class="select-label" for="award-category-filter">Тип нагороди</label>
               <select id="award-category-filter" class="filter-select">
                 <option value="all">Усі типи нагород</option>
                 <option value="hero">Звання Герой України</option>
@@ -141,6 +126,13 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
                 <option value="title">Почесні звання</option>
                 <option value="distinction">Відзнаки Президента</option>
                 <option value="prize">Державні та Національні премії</option>
+              </select>
+            </div>
+
+            <div class="select-field select-field--grow">
+              <label class="select-label" for="award-name-filter">Конкретна нагорода</label>
+              <select id="award-name-filter" class="filter-select" disabled>
+                <option value="all">Оберіть тип нагороди</option>
               </select>
             </div>
           </div>
@@ -268,12 +260,12 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
             Перша публічна бета-версія відкритого реєстру державних нагород України. Вона охоплює
             опубліковані нагородні укази Президента України за 2026 рік (ордени, медалі, звання Герой
             України, почесні звання, відзнаки Президента України, державні та національні премії),
-            почесні відзнаки для військових частин і міст, а також відомості про позбавлення
-            державних нагород.
+            а також почесні відзнаки для військових частин, міст і громад.
           </p>
           <p>
-            Пошук за ПІБ працює водночас по нагородженнях 2026 року та по всьому реєстру позбавлень
-            РНБО — зокрема щодо осіб, які отримали нагороди в попередні роки.
+            Усі записи приведено до називного відмінка, із можливістю фільтрації за типом і назвою
+            кожної конкретної нагороди. Якщо ПІБ нагородженого збігається із записом у реєстрі
+            санкцій РНБО щодо позбавлення нагород, до картки додається відповідна примітка.
           </p>
         </div>
 
@@ -287,15 +279,17 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
             Президента України, а таємні й неопубліковані укази в реєстрі відсутні.
           </p>
           <p>
-            Дані про позбавлення державних нагород сформовано на основі вивантаження
+            Примітки про можливе позбавлення державних нагород формуються автоматичним зіставленням
+            повного ПІБ із вивантаженням
             <a href="https://drs.nsdc.gov.ua/" target="_blank" rel="noopener noreferrer"
               >Державного реєстру санкцій РНБО України</a
-            > станом на <span class="mono">{rnboAsOfDate}</span>.
+            > станом на <span class="mono">{rnboAsOfDate}</span>. Збіг за ПІБ може стосуватися
+            тезки, тому для звірки наводиться дата народження із реєстру санкцій.
           </p>
           <p>
-            У реєстрі зазначається дата підписання відповідного указу Президента України — вона може
-            відрізнятися від дати фактичного вручення нагороди. Нормативні акти, укази про внесення
-            змін і почесні найменування військових частин виключено з вибірки нагороджень.
+            ПІБ, назви нагород, звання та назви частин автоматично переведено зі знахідного й
+            давального відмінків указів у називний відмінок. У реєстрі зазначається дата підписання
+            указу Президента України — вона може відрізнятися від дати фактичного вручення нагороди.
           </p>
         </div>
 
@@ -303,7 +297,7 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
           <h2>Навіщо це зроблено</h2>
           <p>
             В Україні немає єдиного машиночитаного державного реєстру нагороджених осіб із простим
-            пошуком за прізвищем і зведеною перевіркою позбавлення нагород. Укази публікуються
+            пошуком за прізвищем і переглядом за конкретними нагородами. Укази публікуються
             розрізненими текстовими документами, що ускладнює перевірку для журналістів, дослідників,
             правників і громадян.
           </p>
@@ -319,13 +313,17 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
   </section>
 </Layout>
 
-<script define:vars={{ base }} is:inline>
+<script define:vars={{ base, awardCatalog }} is:inline>
   window.__AWARDS_BASE__ = base;
+  window.__AWARDS_CATALOG__ = awardCatalog;
 </script>
 
 <script>
   import { initRegistryApp } from '../scripts/registry-app.mjs';
-  initRegistryApp({ base: (window as any).__AWARDS_BASE__ || '/awards/' });
+  initRegistryApp({
+    base: (window as any).__AWARDS_BASE__ || '/awards/',
+    awardCatalog: (window as any).__AWARDS_CATALOG__ || {},
+  });
 </script>
 
 <style>
@@ -521,13 +519,30 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
   .filters-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
+    align-items: flex-end;
     gap: 0.65rem 1rem;
   }
 
   .filters-row--places {
     margin-bottom: 0.5rem;
+  }
+
+  .select-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 220px;
+  }
+
+  .select-field--grow {
+    flex: 1 1 320px;
+    min-width: 240px;
+  }
+
+  .select-label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--ink-muted);
   }
 
   .scope-group {
@@ -561,9 +576,10 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
   }
 
   .filter-select {
-    padding: 0.44rem 0.75rem;
+    width: 100%;
+    padding: 0.48rem 0.75rem;
     font-family: var(--font-sans);
-    font-size: 0.85rem;
+    font-size: 0.86rem;
     color: var(--ink);
     background-color: var(--bg);
     border: 1px solid var(--rule);
@@ -571,7 +587,8 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
   }
 
   .filter-select:disabled {
-    opacity: 0.5;
+    opacity: 0.55;
+    background-color: var(--bg-subtle);
     cursor: not-allowed;
   }
 
@@ -595,11 +612,6 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
   :global(.result-row) {
     padding-block: 1rem;
     border-bottom: 1px solid var(--rule);
-  }
-
-  :global(.result-row--deprivation) {
-    padding-inline: 1rem;
-    background-color: var(--danger-soft);
   }
 
   :global(.result-head) {
@@ -641,29 +653,11 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
     color: var(--sober-ink);
   }
 
-  :global(.badge--deprived) {
-    background-color: #ffffff;
-    border-color: var(--danger-border);
-    color: var(--danger);
-  }
-
-  :global(.badge--deprived-expired) {
-    background-color: var(--sober-bg);
-    border-color: var(--sober-border);
-    color: var(--sober-ink);
-  }
-
   :global(.result-award-title) {
     margin: 0.35rem 0 0;
     font-size: 0.95rem;
     font-weight: 600;
     color: var(--ink);
-  }
-
-  :global(.result-alt-names) {
-    margin: 0.25rem 0 0;
-    font-size: 0.83rem;
-    color: var(--ink-muted);
   }
 
   :global(.result-meta-line) {
@@ -672,20 +666,37 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
     color: var(--ink-secondary);
   }
 
-  :global(.result-meta-items) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.2rem 1.25rem;
-    margin: 0.3rem 0 0;
-    font-size: 0.86rem;
-    color: var(--ink-secondary);
-  }
-
   :global(.result-grounds) {
     margin: 0.35rem 0 0;
     font-size: 0.84rem;
     color: var(--ink-muted);
     line-height: 1.5;
+  }
+
+  /* Restrained RNBO namesake note inside award row */
+  :global(.dep-note) {
+    margin-top: 0.65rem;
+    padding: 0.65rem 0.85rem;
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger-border);
+    border-radius: 2px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--ink-secondary);
+  }
+
+  :global(.dep-note-title) {
+    margin: 0;
+    font-weight: 600;
+    color: var(--danger);
+  }
+
+  :global(.dep-note-entry) {
+    margin: 0.3rem 0 0;
+  }
+
+  :global(.dep-note-meta) {
+    color: var(--ink-muted);
   }
 
   :global(.result-footer) {
@@ -706,11 +717,6 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
 
   :global(.decree-link:hover) {
     color: var(--accent-hover);
-  }
-
-  :global(.rnbo-asof) {
-    color: var(--ink-muted);
-    font-size: 0.78rem;
   }
 
   .load-more-wrap {
@@ -747,8 +753,10 @@ const placeTypes = Array.from(new Set(places.map((p) => p.awardType)));
       align-items: stretch;
     }
 
-    .filter-select {
-      width: 100%;
+    .select-field,
+    .select-field--grow {
+      min-width: 0;
+      flex: none;
     }
   }
 </style>

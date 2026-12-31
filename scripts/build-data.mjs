@@ -2,8 +2,21 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { safeNregFilename } from './fetch-rada.mjs';
-import { parsePersonDecree, parsePlaceDecree, parseUnitDecree } from './lib/rada-text-parser.mjs';
-import { formatDateUa } from '../src/lib/search-utils.mjs';
+import {
+  categorizeAwardName,
+  parsePersonDecree,
+  parsePlaceDecree,
+  parseUnitDecree,
+} from './lib/rada-text-parser.mjs';
+import {
+  normalizeAwardName,
+  normalizeTypo,
+  toNominativePersonName,
+  toNominativePlaceRecipient,
+  toNominativePosition,
+  toNominativeUnitName,
+} from './lib/uk-nominative.mjs';
+import { formatDateUa, normalizeText } from '../src/lib/search-utils.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
@@ -12,6 +25,108 @@ const textsDir = join(rawDir, 'texts');
 const publicDataDir = join(rootDir, 'public', 'data');
 const srcDataDir = join(rootDir, 'src', 'data');
 
+const CYRILLIC_RE = /[А-ЯІЇЄҐа-яіїєґ]/;
+
+function nameTokens(name) {
+  const norm = normalizeText(name);
+  if (!norm) return [];
+  return norm.split(/\s+/).filter(Boolean);
+}
+
+function toCompactDepEntry(rec) {
+  const entry = {
+    n: rec.name,
+    st: rec.status || 'active',
+  };
+  if (rec.birthdate) entry.b = rec.birthdate;
+  if (rec.decreeNumber) entry.d = rec.decreeNumber;
+  if (rec.decreeDate) entry.dt = rec.decreeDate;
+  return entry;
+}
+
+/**
+ * Indexes RNBO deprivation records by normalized full name tokens
+ * and 2-token surname+given keys for strict namesake matching.
+ */
+export function buildRnboIndex(items = []) {
+  const fullMap = new Map(); // 3+ tokens exact key -> records[]
+  const exactTwoMap = new Map(); // records that ONLY have 2 tokens -> records[]
+  const prefixTwoMap = new Map(); // first 2 tokens of any record -> records[]
+
+  const addTo = (map, key, rec) => {
+    if (!key) return;
+    let arr = map.get(key);
+    if (!arr) {
+      arr = [];
+      map.set(key, arr);
+    }
+    arr.push(rec);
+  };
+
+  for (const rec of items) {
+    const candidates = [rec.name, ...(rec.aliases || []).filter((a) => CYRILLIC_RE.test(a))];
+    const seenKeys = new Set();
+
+    for (const cand of candidates) {
+      const toks = nameTokens(cand);
+      if (toks.length < 2) continue;
+
+      const fullKey = toks.join(' ');
+      if (!seenKeys.has(`f:${fullKey}`)) {
+        seenKeys.add(`f:${fullKey}`);
+        if (toks.length >= 3) {
+          addTo(fullMap, fullKey, rec);
+        } else {
+          addTo(exactTwoMap, fullKey, rec);
+        }
+      }
+
+      const twoKey = `${toks[0]} ${toks[1]}`;
+      if (!seenKeys.has(`p:${twoKey}`)) {
+        seenKeys.add(`p:${twoKey}`);
+        addTo(prefixTwoMap, twoKey, rec);
+      }
+    }
+  }
+
+  return { fullMap, exactTwoMap, prefixTwoMap };
+}
+
+/**
+ * Strict token match between a nominative awardee name and RNBO index:
+ * - When both have patronymics (3+ tokens): all tokens must match exactly.
+ * - When one side lacks a patronymic (2 tokens): surname + given must match.
+ */
+export function findRnboMatches(personName, rnboIndex) {
+  if (!rnboIndex || !personName) return [];
+  // Strip parenthetical ecclesiastical name before matching
+  const cleanName = String(personName).replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  const toks = nameTokens(cleanName);
+  if (toks.length < 2) return [];
+
+  const matches = [];
+  const seenIds = new Set();
+  const pushUnique = (list) => {
+    if (!list) return;
+    for (const rec of list) {
+      const id = rec.sid || `${rec.name}|${rec.decreeNumber || ''}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        matches.push(toCompactDepEntry(rec));
+      }
+    }
+  };
+
+  if (toks.length >= 3) {
+    pushUnique(rnboIndex.fullMap.get(toks.join(' ')));
+    pushUnique(rnboIndex.exactTwoMap.get(`${toks[0]} ${toks[1]}`));
+  } else {
+    pushUnique(rnboIndex.prefixTwoMap.get(`${toks[0]} ${toks[1]}`));
+  }
+
+  return matches;
+}
+
 export function buildAllData({ year = 2026 } = {}) {
   const catalogPath = join(rawDir, `catalog-${year}.json`);
   if (!existsSync(catalogPath)) {
@@ -19,10 +134,12 @@ export function buildAllData({ year = 2026 } = {}) {
   }
 
   const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
-  const deprivationsPath = join(publicDataDir, 'deprivations.json');
+  const deprivationsPath = join(rawDir, 'deprivations.json');
   const deprivations = existsSync(deprivationsPath)
     ? JSON.parse(readFileSync(deprivationsPath, 'utf8'))
-    : { count: 0, activeCount: 0, asOfDate: '2026-12-31' };
+    : { count: 0, activeCount: 0, asOfDate: '2026-12-31', items: [] };
+
+  const rnboIndex = buildRnboIndex(deprivations.items || []);
 
   const noTextPath = join(rawDir, 'no-text-cards.json');
   const noTextCards = existsSync(noTextPath)
@@ -35,6 +152,7 @@ export function buildAllData({ year = 2026 } = {}) {
   const placeItems = [];
   const missingTexts = [];
   const zeroExtracted = [];
+  let rnboMatchedAwardsCount = 0;
 
   for (const doc of catalog.items) {
     if (
@@ -57,40 +175,88 @@ export function buildAllData({ year = 2026 } = {}) {
       const { grounds, items } = parsePersonDecree(rawText, doc);
       decreesMap[doc.nreg] = {
         dt: doc.date,
-        g: grounds || undefined,
+        g: grounds ? normalizeTypo(grounds) : undefined,
       };
       if (items.length === 0) {
         zeroExtracted.push({ nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
       }
-      personItems.push(...items);
+      for (const item of items) {
+        const nomName = toNominativePersonName(item.n);
+        const nomAward = normalizeAwardName(item.a);
+        const nomPos = toNominativePosition(item.p);
+        const nomGrounds = item.g ? normalizeTypo(item.g) : undefined;
+        const depMatches = findRnboMatches(nomName, rnboIndex);
+
+        const normalized = {
+          n: nomName,
+          a: nomAward,
+          c: categorizeAwardName(nomAward),
+          d: item.d,
+        };
+        if (nomPos) normalized.p = nomPos;
+        if (nomGrounds) normalized.g = nomGrounds;
+        if (item.pm) normalized.pm = 1;
+        if (depMatches.length > 0) {
+          normalized.dep = depMatches;
+          rnboMatchedAwardsCount++;
+        }
+
+        personItems.push(normalized);
+      }
     } else if (doc.category === 'award_unit') {
       const units = parseUnitDecree(rawText, doc);
       if (units.length === 0) {
         zeroExtracted.push({ nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
       }
-      unitItems.push(...units);
+      for (const u of units) {
+        unitItems.push({
+          ...u,
+          unit: toNominativeUnitName(u.unit),
+          grounds: u.grounds ? normalizeTypo(u.grounds) : '',
+        });
+      }
     } else if (doc.category === 'award_place') {
       const place = parsePlaceDecree(rawText, doc);
-      placeItems.push(place);
+      placeItems.push({
+        ...place,
+        recipient: toNominativePlaceRecipient(place.recipient),
+        grounds: place.grounds ? normalizeTypo(place.grounds) : '',
+      });
     }
   }
 
-  // Sort units and places by decreeDate desc, then decreeNumber desc
+  // Sort units and places by decreeDate desc
   unitItems.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
   placeItems.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
 
+  // Build level-2 award catalog grouped by category, sorted by count desc
+  const catAwardCounts = {};
+  for (const it of personItems) {
+    if (!catAwardCounts[it.c]) catAwardCounts[it.c] = new Map();
+    const m = catAwardCounts[it.c];
+    m.set(it.a, (m.get(it.a) || 0) + 1);
+  }
+  const awardCatalog = {};
+  for (const [cat, map] of Object.entries(catAwardCounts)) {
+    awardCatalog[cat] = [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'))
+      .map(([name, count]) => ({ name, count }));
+  }
+
   const updatedAt = formatDateUa(new Date().toISOString().slice(0, 10));
-  const rnboAsOfDate = formatDateUa(deprivations.asOfDate || '2026-12-31');
+  const rnboAsOfRaw = deprivations.asOfDate || '2026-12-31';
+  const rnboAsOfDate = formatDateUa(rnboAsOfRaw);
 
   mkdirSync(publicDataDir, { recursive: true });
   mkdirSync(srcDataDir, { recursive: true });
 
-  // Compact public dataset for Tab 1 client-side search
+  // Compact public dataset for Tab 1 client-side search (RNBO matches embedded as `dep`)
   writeFileSync(
     join(publicDataDir, `awards-${year}.json`),
     JSON.stringify({
       year,
       updatedAt,
+      rnboAsOf: rnboAsOfRaw,
       decreesCount: Object.keys(decreesMap).length,
       count: personItems.length,
       decrees: decreesMap,
@@ -99,7 +265,7 @@ export function buildAllData({ year = 2026 } = {}) {
     'utf8'
   );
 
-  // Build-time summary imported by Astro (includes SSR units & places lists)
+  // Build-time summary imported by Astro (includes SSR units, places, and award catalog)
   const summary = {
     year,
     updatedAt,
@@ -109,10 +275,10 @@ export function buildAllData({ year = 2026 } = {}) {
       personAwards: personItems.length,
       unitAwards: unitItems.length,
       placeAwards: placeItems.length,
-      deprivationsTotal: deprivations.count || 0,
-      deprivationsActive: deprivations.activeCount || 0,
+      rnboMatchedAwards: rnboMatchedAwardsCount,
       noTextCardsAllYears: noTextCards.count || 0,
     },
+    awardCatalog,
     units: unitItems,
     places: placeItems,
   };
@@ -129,7 +295,8 @@ export function buildAllData({ year = 2026 } = {}) {
       personAwards: personItems.length,
       unitAwards: unitItems.length,
       placeAwards: placeItems.length,
-      deprivationsTotal: deprivations.count || 0,
+      rnboMatchedAwards: rnboMatchedAwardsCount,
+      uniqueAwardNames: Object.values(awardCatalog).reduce((s, arr) => s + arr.length, 0),
       noTextCardsAllYears: noTextCards.count || 0,
     },
     missingTexts,

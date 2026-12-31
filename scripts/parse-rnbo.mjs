@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
 
 const DEFAULT_INPUT = resolve(rootDir, '31.12.2026 individual subjects.csv');
-const DEFAULT_OUTPUT = resolve(rootDir, 'public/data/deprivations.json');
+const DEFAULT_OUTPUT = resolve(rootDir, 'data/raw/deprivations.json');
 export const RNBO_AS_OF_DATE = '2026-12-31';
 
 const DEPRIVATION_RE = /позбавлення\s+державних\s+нагород/i;
@@ -140,6 +140,6 @@ export async function parseRnboFile(inputPath = DEFAULT_INPUT, outputPath = DEFA
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result = await parseRnboFile();
   console.log(
-    `[RNBO] Scanned ${result.totalScanned} subjects -> found ${result.count} with award deprivation (active: ${result.activeCount}, other: ${result.otherStatusCount}). Saved to public/data/deprivations.json`
+    `[RNBO] Scanned ${result.totalScanned} subjects -> found ${result.count} with award deprivation (active: ${result.activeCount}, other: ${result.otherStatusCount}). Saved to data/raw/deprivations.json`
   );
 }

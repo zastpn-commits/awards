@@ -24,7 +24,7 @@ const UPPER_SURNAME_LINE_RE =
 
 // Inline person start: SURNAME Given [Patronymic]
 const PERSON_LINE_RE =
-  /^(?:[\u2014\u2013\-•]\s*)?([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,3})(.*)$/;
+  /^(?:[\u2014\u2013\-•]\s*)?([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*){0,3})(.*)$/;
 
 // Non-award trailing administrative clauses
 const ADMIN_CLAUSE_RE =
@@ -32,7 +32,7 @@ const ADMIN_CLAUSE_RE =
 
 // Regional or branch subheaders inside award decrees (not person names)
 const SUBHEADER_RE =
-  /^(?:по\s+.+області|по\s+м\.\s*Києву|у\s+(?:Збройних\s+Силах|Національній\s+гвардії|Державній\s+прикордонній|Службі\s+безпеки|Національній\s+поліції|Державній\s+службі|Державній\s+спеціальній|Управлінні\s+державної|Головному\s+управлінні))/i;
+  /^(?:по\s+.+області|по\s+(?:м\.|місту)\s*Києву|у\s+(?:Збройних\s+Силах|Національній\s+гвардії|Державній\s+прикордонній|Службі\s+безпеки|Національній\s+поліції|Державній\s+службі|Державній\s+спеціальній|Управлінні\s+державної|Головному\s+управлінні))/i;
 
 function cleanText(s) {
   return String(s || '')
@@ -65,7 +65,7 @@ export function categorizeAwardName(awardName) {
 function normalizeAwardLabel(raw) {
   let s = cleanText(raw)
     .replace(/^\d+\.\s*/, '')
-    .replace(/^(?:Нагородити|Присвоїти|Присудити|Відзначити)\s+/i, '')
+    .replace(/^(?:Нагородити(?:\s+|(?=орденом|медаллю|відзнакою))|Присвоїти\s+|Присудити\s+|Відзначити\s+)/i, '')
     .replace(/[:;.]+$/, '')
     .trim();
   // Capitalize first letter nicely
@@ -200,7 +200,23 @@ export function parsePlaceDecree(rawText, meta) {
 }
 
 function isAwardHeaderLine(line) {
-  return /^(?:\d+\.\s*)?(?:Нагородити|Присвоїти|Присудити)\s+/i.test(line);
+  return /^(?:\d+\.\s*)?(?:Нагородити(?:\s+|(?=орденом|медаллю|відзнакою))|Присвоїти\s+|Присудити\s+)/i.test(line);
+}
+
+function isLikelyPersonStartLine(line, nextLine = '') {
+  if (!line) return false;
+  if (UPPER_SURNAME_LINE_RE.test(line)) return true;
+  if (PERSON_LINE_RE.test(line)) return true;
+  if (/^(?:Фон|Ван|Де|Да|Ді|Дос|Ла|Ле|Аль|Ель|Абу)\s+[А-ЯІЇЄҐA-Z]{2,}/u.test(line)) return true;
+  // Rare Title-Case surname on its own line (e.g. "Андрєєва\nСергія Ігоровича\n—\n..." in 262/2026)
+  if (
+    /^[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]{1,}$/.test(line) &&
+    nextLine &&
+    /^[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,2}$/.test(nextLine)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isQuotedAllCapsTitle(line) {
@@ -231,7 +247,7 @@ function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta) {
 
   // Match all occurrences of ALL-CAPS SURNAME + Given [+ Patronymic]
   const re =
-    /([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){0,2})/g;
+    /([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*){0,2})/g;
 
   const matches = [];
   let m;
@@ -412,35 +428,48 @@ export function parsePersonDecree(rawText, meta) {
     // ecclesiastical names ("ДУМЕНКА\nСергія Петровича\n(ЕПІФАНІЯ)\n—\n..."),
     // and 1-line names before dash ("Фон ГАБСБУРГА-ЛОТРІНҐЕНА ...\n-\n...").
     let tabularDashIdx = -1;
-    for (let k = i + 1; k <= Math.min(i + 4, body.length - 1); k++) {
-      const candidate = body[k];
-      if (DASH_ONLY_RE.test(candidate)) {
-        tabularDashIdx = k;
-        break;
-      }
-      if (
-        isAwardHeaderLine(candidate) ||
-        ADMIN_CLAUSE_RE.test(candidate) ||
-        SUBHEADER_RE.test(candidate) ||
-        isQuotedAllCapsTitle(candidate) ||
-        /^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(candidate)
-      ) {
-        break;
+    if (isLikelyPersonStartLine(line, body[i + 1] || '')) {
+      for (let k = i + 1; k <= Math.min(i + 4, body.length - 1); k++) {
+        const candidate = body[k];
+        if (DASH_ONLY_RE.test(candidate)) {
+          tabularDashIdx = k;
+          break;
+        }
+        if (
+          isAwardHeaderLine(candidate) ||
+          ADMIN_CLAUSE_RE.test(candidate) ||
+          SUBHEADER_RE.test(candidate) ||
+          isQuotedAllCapsTitle(candidate) ||
+          /^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(candidate)
+        ) {
+          break;
+        }
       }
     }
 
     if (tabularDashIdx > i) {
       const nameLines = body.slice(i, tabularDashIdx);
       const nameJoined = cleanText(nameLines.join(' '));
-      const nextAfterDash = tabularDashIdx + 1 < body.length ? body[tabularDashIdx + 1] : '';
-      const hasPosLine =
-        Boolean(nextAfterDash) &&
-        !DASH_ONLY_RE.test(nextAfterDash) &&
-        !isAwardHeaderLine(nextAfterDash) &&
-        !ADMIN_CLAUSE_RE.test(nextAfterDash) &&
-        !SUBHEADER_RE.test(nextAfterDash) &&
-        !isQuotedAllCapsTitle(nextAfterDash);
-      const rawPos = hasPosLine ? nextAfterDash : '';
+      let nextIdx = tabularDashIdx + 1;
+      const posLines = [];
+      while (nextIdx < body.length) {
+        const cand = body[nextIdx];
+        if (
+          !cand ||
+          DASH_ONLY_RE.test(cand) ||
+          isAwardHeaderLine(cand) ||
+          ADMIN_CLAUSE_RE.test(cand) ||
+          SUBHEADER_RE.test(cand) ||
+          isQuotedAllCapsTitle(cand) ||
+          /^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(cand) ||
+          isLikelyPersonStartLine(cand, body[nextIdx + 1] || '')
+        ) {
+          break;
+        }
+        posLines.push(cand);
+        nextIdx++;
+      }
+      const rawPos = posLines.join(' ');
       const hasPm = POSTHUMOUS_RE.test(nameJoined) || POSTHUMOUS_RE.test(rawPos);
       const fullName = stripTrailingPunct(nameJoined.replace(POSTHUMOUS_REPLACE_RE, ''));
       const { position } = parsePositionAndPosthumous(rawPos);
@@ -454,11 +483,12 @@ export function parsePersonDecree(rawText, meta) {
         d: meta.nreg,
         pm: hasPm ? 1 : undefined,
       });
-      i = hasPosLine ? tabularDashIdx + 2 : tabularDashIdx + 1;
+      i = nextIdx;
       continue;
     }
 
-    // Also handle 2-line block without dash/position: [i] SURNAME, [i+1] Given Patronymic
+    // Also handle 2-line block without dash: [i] SURNAME, [i+1] Given Patronymic
+    // (with optional trailing "(посмертно)" and/or lowercase rank/position line when decree omitted "—")
     if (
       UPPER_SURNAME_LINE_RE.test(line) &&
       i + 1 < body.length &&
@@ -467,19 +497,43 @@ export function parsePersonDecree(rawText, meta) {
       )
     ) {
       const givenLine = body[i + 1];
-      const hasPm = POSTHUMOUS_RE.test(givenLine);
+      let hasPm = POSTHUMOUS_RE.test(givenLine);
+      let nextIdx = i + 2;
+      const extraPos = [];
+      while (nextIdx < body.length) {
+        const cand = body[nextIdx];
+        if (/^\(\s*посмертно\s*\)[.,;]?$/i.test(cand)) {
+          hasPm = true;
+          nextIdx++;
+          continue;
+        }
+        if (
+          /^[а-яіїєґ]/.test(cand) &&
+          !isAwardHeaderLine(cand) &&
+          !ADMIN_CLAUSE_RE.test(cand) &&
+          !SUBHEADER_RE.test(cand) &&
+          !/^(?:[\u2014\u2013\-]\s*)?за\s+роботу\s+/i.test(cand)
+        ) {
+          extraPos.push(cand);
+          nextIdx++;
+          continue;
+        }
+        break;
+      }
       const fullName = stripTrailingPunct(
         `${line} ${givenLine.replace(POSTHUMOUS_RE, '')}`
       );
+      const { position, posthumous } = parsePositionAndPosthumous(extraPos.join(' '));
       items.push({
         n: fullName,
         a: currentAward,
         c: categorizeAwardName(currentAward),
+        p: position,
         g: subGrounds || undefined,
         d: meta.nreg,
-        pm: hasPm ? 1 : undefined,
+        pm: hasPm || posthumous ? 1 : undefined,
       });
-      i += 2;
+      i = nextIdx;
       continue;
     }
 

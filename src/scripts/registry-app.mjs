@@ -8,6 +8,7 @@ import {
 } from '../lib/search-utils.mjs';
 
 const PAGE_SIZE = 40;
+const numFmt = new Intl.NumberFormat('uk-UA');
 
 const AWARD_CATEGORY_LABELS = {
   hero: 'Звання Герой України',
@@ -18,9 +19,6 @@ const AWARD_CATEGORY_LABELS = {
   prize: 'Державна премія',
   other: 'Державна нагорода',
 };
-
-const DEFAULT_DEPRIVATION_TEXT =
-  'Позбавлення державних нагород України, інших форм відзначення';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -53,12 +51,37 @@ function createDecreeLink(decreeNumber, dateStr) {
   return span;
 }
 
-export function initRegistryApp({ base }) {
+export function initRegistryApp({ base, awardCatalog = {} }) {
   // 1. Accessible Tabs (ARIA tablist, arrow keys, URL sync)
   const tablist = document.querySelector('[role="tablist"]');
   const tabs = Array.from(tablist?.querySelectorAll('[role="tab"]') || []);
   const panels = tabs.map((t) => document.getElementById(t.dataset.panel));
   let activeTabIndex = 0;
+
+  // 2. Person Search & Two-Level Award Filter (Tab 1)
+  const searchInput = document.getElementById('person-search-input');
+  const clearBtn = document.getElementById('person-search-clear');
+  const categorySelect = document.getElementById('award-category-filter');
+  const awardNameSelect = document.getElementById('award-name-filter');
+  const statusEl = document.getElementById('search-status');
+  const resultsEl = document.getElementById('search-results');
+  const loadMoreWrap = document.getElementById('load-more-wrap');
+  const loadMoreBtn = document.getElementById('load-more-btn');
+
+  let state = {
+    query: '',
+    category: 'all',
+    awardName: 'all',
+    catalog: awardCatalog || {},
+    loaded: false,
+    loading: false,
+    error: null,
+    awards: [],
+    decrees: {},
+    rnboAsOf: '31.12.2026',
+    matched: [],
+    shownCount: 0,
+  };
 
   function syncUrl() {
     const url = new URL(window.location.href);
@@ -66,13 +89,18 @@ export function initRegistryApp({ base }) {
     if (q) url.searchParams.set('q', q);
     else url.searchParams.delete('q');
 
-    if (state.scope !== 'all') url.searchParams.set('scope', state.scope);
-    else url.searchParams.delete('scope');
+    url.searchParams.delete('scope');
 
-    if (state.category !== 'all' && state.scope !== 'deprivations') {
+    if (state.category !== 'all') {
       url.searchParams.set('cat', state.category);
     } else {
       url.searchParams.delete('cat');
+    }
+
+    if (state.category !== 'all' && state.awardName !== 'all') {
+      url.searchParams.set('award', state.awardName);
+    } else {
+      url.searchParams.delete('award');
     }
 
     const activeTab = tabs[activeTabIndex];
@@ -128,55 +156,74 @@ export function initRegistryApp({ base }) {
     });
   });
 
-  // 2. Person Search (Tab 1)
-  const searchInput = document.getElementById('person-search-input');
-  const clearBtn = document.getElementById('person-search-clear');
-  const scopeButtons = Array.from(document.querySelectorAll('[data-scope]'));
-  const categorySelect = document.getElementById('award-category-filter');
-  const statusEl = document.getElementById('search-status');
-  const resultsEl = document.getElementById('search-results');
-  const loadMoreWrap = document.getElementById('load-more-wrap');
-  const loadMoreBtn = document.getElementById('load-more-btn');
+  function getAwardsListForCategory(cat) {
+    if (state.catalog && Array.isArray(state.catalog[cat]) && state.catalog[cat].length > 0) {
+      return state.catalog[cat];
+    }
+    if (!state.loaded) return [];
+    const counts = new Map();
+    for (const entry of state.awards) {
+      if (entry.raw.c !== cat) continue;
+      const name = entry.raw.a || '';
+      if (!name) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'))
+      .map(([name, count]) => ({ name, count }));
+  }
 
-  let state = {
-    query: '',
-    scope: 'all', // 'all' | 'awards' | 'deprivations'
-    category: 'all',
-    loaded: false,
-    loading: false,
-    error: null,
-    awards: [],
-    decrees: {},
-    deprivations: [],
-    rnboAsOf: '31.12.2026',
-    matched: [],
-    shownCount: 0,
-  };
+  function populateAwardNameOptions(cat, preferredAward = 'all') {
+    if (!awardNameSelect) return;
+    awardNameSelect.innerHTML = '';
 
-  // Restore search & filter state from URL parameters on load
+    if (cat === 'all') {
+      const opt = document.createElement('option');
+      opt.value = 'all';
+      opt.textContent = 'Оберіть тип нагороди';
+      awardNameSelect.appendChild(opt);
+      awardNameSelect.disabled = true;
+      awardNameSelect.value = 'all';
+      state.awardName = 'all';
+      return;
+    }
+
+    const list = getAwardsListForCategory(cat);
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'Усі нагороди обраного типу';
+    awardNameSelect.appendChild(allOpt);
+
+    let foundPreferred = false;
+    for (const item of list) {
+      const opt = document.createElement('option');
+      opt.value = item.name;
+      opt.textContent = `${item.name} (${numFmt.format(item.count)})`;
+      if (item.name === preferredAward) foundPreferred = true;
+      awardNameSelect.appendChild(opt);
+    }
+
+    awardNameSelect.disabled = false;
+    state.awardName = foundPreferred ? preferredAward : 'all';
+    awardNameSelect.value = state.awardName;
+  }
+
+  // Restore search & two-level filter state from URL parameters on load
   const initialParams = new URLSearchParams(window.location.search);
   const paramQ = initialParams.get('q') || '';
-  const paramScope = initialParams.get('scope');
   const paramCat = initialParams.get('cat');
+  const paramAward = initialParams.get('award') || 'all';
 
   if (paramQ && searchInput) {
     state.query = paramQ;
     searchInput.value = paramQ;
-  }
-  if (paramScope && ['all', 'awards', 'deprivations'].includes(paramScope)) {
-    state.scope = paramScope;
-    scopeButtons.forEach((b) =>
-      b.setAttribute('aria-pressed', b.dataset.scope === paramScope ? 'true' : 'false')
-    );
-    if (categorySelect) {
-      categorySelect.disabled = state.scope === 'deprivations';
-    }
   }
   if (paramCat && categorySelect) {
     const hasOpt = Array.from(categorySelect.options).some((o) => o.value === paramCat);
     if (hasOpt) {
       state.category = paramCat;
       categorySelect.value = paramCat;
+      populateAwardNameOptions(paramCat, paramAward);
     }
   }
 
@@ -192,34 +239,16 @@ export function initRegistryApp({ base }) {
     state.loading = true;
     statusEl.textContent = 'Завантаження індексу реєстру…';
     try {
-      const [awardsRes, depRes] = await Promise.all([
-        fetch(`${base}data/awards-2026.json`),
-        fetch(`${base}data/deprivations.json`),
-      ]);
+      const awardsRes = await fetch(`${base}data/awards-2026.json`);
       if (!awardsRes.ok) throw new Error(`awards-2026.json: HTTP ${awardsRes.status}`);
-      if (!depRes.ok) throw new Error(`deprivations.json: HTTP ${depRes.status}`);
 
-      const [awardsData, depData] = await Promise.all([awardsRes.json(), depRes.json()]);
+      const awardsData = await awardsRes.json();
 
       state.decrees = awardsData.decrees || {};
+      state.rnboAsOf = formatDateUa(awardsData.rnboAsOf || '2026-12-31');
       state.awards = (awardsData.items || []).map((item) => {
         const tokens = tokenizeForSearch(item.n);
         return {
-          kind: 'award',
-          raw: item,
-          tokens,
-          stems: tokens.map(stemUkToken),
-        };
-      });
-
-      state.rnboAsOf = formatDateUa(depData.asOfDate || '2026-12-31');
-      state.deprivations = (depData.items || []).map((item) => {
-        const searchStr = [item.name, item.translit, ...(item.aliases || [])]
-          .filter(Boolean)
-          .join(' ');
-        const tokens = tokenizeForSearch(searchStr);
-        return {
-          kind: 'deprivation',
           raw: item,
           tokens,
           stems: tokens.map(stemUkToken),
@@ -228,12 +257,62 @@ export function initRegistryApp({ base }) {
 
       state.loaded = true;
       state.loading = false;
+
+      if (state.category !== 'all' && (!state.catalog || !state.catalog[state.category])) {
+        populateAwardNameOptions(state.category, state.awardName);
+      }
+
       runSearch({ updateUrl: false });
     } catch (err) {
       state.loading = false;
       state.error = err?.message || String(err);
       statusEl.textContent = `Не вдалося завантажити дані реєстру (${state.error}). Спробуйте оновити сторінку.`;
     }
+  }
+
+  function renderDeprivationNote(depMatches) {
+    const box = el('aside', 'dep-note');
+    box.appendChild(
+      el(
+        'p',
+        'dep-note-title',
+        'Примітка: збіг за ПІБ у реєстрі санкцій РНБО (може бути тезка)'
+      )
+    );
+
+    for (const dep of depMatches) {
+      const entry = el('p', 'dep-note-entry');
+      const statusText =
+        dep.st === 'active'
+          ? 'Чинна санкція про позбавлення державних нагород'
+          : 'Нечинна санкція про позбавлення державних нагород';
+      entry.appendChild(document.createTextNode(`${statusText}. `));
+
+      if (dep.n) {
+        entry.appendChild(document.createTextNode(`Запис у реєстрі РНБО: ${dep.n}. `));
+      }
+
+      if (dep.b) {
+        entry.appendChild(document.createTextNode('Дата народження в реєстрі РНБО (для звірки): '));
+        entry.appendChild(el('span', 'mono', formatDateUa(dep.b)));
+        entry.appendChild(document.createTextNode('. '));
+      }
+
+      if (dep.d) {
+        entry.appendChild(createDecreeLink(dep.d, formatDateUa(dep.dt)));
+        entry.appendChild(document.createTextNode(' '));
+      }
+
+      const meta = el('span', 'dep-note-meta');
+      meta.appendChild(document.createTextNode('(дані РНБО станом на '));
+      meta.appendChild(el('span', 'mono', state.rnboAsOf));
+      meta.appendChild(document.createTextNode(')'));
+      entry.appendChild(meta);
+
+      box.appendChild(entry);
+    }
+
+    return box;
   }
 
   function renderAwardCard(item) {
@@ -262,62 +341,13 @@ export function initRegistryApp({ base }) {
       card.appendChild(el('p', 'result-grounds', grounds));
     }
 
+    if (Array.isArray(item.dep) && item.dep.length > 0) {
+      card.appendChild(renderDeprivationNote(item.dep));
+    }
+
     const foot = el('div', 'result-footer');
     const dateStr = formatDateUa(dec.dt || item.dt);
     foot.appendChild(createDecreeLink(item.d, dateStr));
-    card.appendChild(foot);
-
-    return card;
-  }
-
-  function renderDeprivationCard(item) {
-    const card = el('article', 'result-row result-row--deprivation');
-
-    const head = el('div', 'result-head');
-    head.appendChild(el('h3', 'result-name', item.name));
-
-    const badges = el('div', 'result-badges');
-    const isActive = item.status === 'active';
-    badges.appendChild(
-      el(
-        'span',
-        isActive ? 'badge badge--deprived' : 'badge badge--deprived-expired',
-        isActive ? 'Позбавлено державних нагород' : 'Позбавлення (нечинна санкція)'
-      )
-    );
-    head.appendChild(badges);
-    card.appendChild(head);
-
-    if (item.translit || (item.aliases && item.aliases.length > 0)) {
-      const alt = [item.translit, ...(item.aliases || []).slice(0, 3)].filter(Boolean).join(', ');
-      card.appendChild(el('p', 'result-alt-names', `Інші написання: ${alt}`));
-    }
-
-    card.appendChild(
-      el('p', 'result-award-title', item.sanction || DEFAULT_DEPRIVATION_TEXT)
-    );
-
-    const details = [];
-    if (item.birthdate) details.push(`Дата народження: ${formatDateUa(item.birthdate)}`);
-    if (item.citizenship) details.push(`Громадянство: ${item.citizenship}`);
-    if (item.term) details.push(`Строк санкції: ${item.term}`);
-    if (details.length > 0) {
-      const metaList = el('div', 'result-meta-items');
-      for (const d of details) {
-        metaList.appendChild(el('span', null, d));
-      }
-      card.appendChild(metaList);
-    }
-
-    const foot = el('div', 'result-footer');
-    if (item.decreeNumber) {
-      const dateStr = formatDateUa(item.decreeDate);
-      foot.appendChild(createDecreeLink(item.decreeNumber, dateStr));
-    }
-    const asOf = el('span', 'rnbo-asof');
-    asOf.appendChild(document.createTextNode('Реєстр санкцій РНБО станом на '));
-    asOf.appendChild(el('span', 'mono', state.rnboAsOf));
-    foot.appendChild(asOf);
     card.appendChild(foot);
 
     return card;
@@ -327,10 +357,7 @@ export function initRegistryApp({ base }) {
     const frag = document.createDocumentFragment();
     const end = Math.min(state.shownCount + PAGE_SIZE, state.matched.length);
     for (let i = state.shownCount; i < end; i++) {
-      const entry = state.matched[i];
-      frag.appendChild(
-        entry.kind === 'award' ? renderAwardCard(entry.raw) : renderDeprivationCard(entry.raw)
-      );
+      frag.appendChild(renderAwardCard(state.matched[i].raw));
     }
     resultsEl.appendChild(frag);
     state.shownCount = end;
@@ -338,7 +365,7 @@ export function initRegistryApp({ base }) {
     const remaining = state.matched.length - state.shownCount;
     if (remaining > 0) {
       loadMoreWrap.hidden = false;
-      loadMoreBtn.textContent = `Показати ще (залишилось ${remaining})`;
+      loadMoreBtn.textContent = `Показати ще (залишилось ${numFmt.format(remaining)})`;
     } else {
       loadMoreWrap.hidden = true;
     }
@@ -347,51 +374,34 @@ export function initRegistryApp({ base }) {
   function runSearch({ updateUrl = true } = {}) {
     const q = state.query.trim();
     const hasMinQuery = hasMinimumQueryLength(q, 2);
-    clearBtn.hidden = q.length === 0;
+    const hasActiveFilter = state.category !== 'all';
+
+    if (clearBtn) clearBtn.hidden = q.length === 0;
     if (updateUrl) syncUrl();
 
-    if (!state.loaded) {
-      if (hasMinQuery) {
-        ensureDataLoaded();
-      } else {
-        resultsEl.innerHTML = '';
-        loadMoreWrap.hidden = true;
-        statusEl.textContent =
-          'Введіть щонайменше 2 літери прізвища або імені. Пошук враховує відмінки та апостроф.';
-      }
-      return;
-    }
-
-    if (!hasMinQuery) {
+    if (!hasMinQuery && !hasActiveFilter) {
       resultsEl.innerHTML = '';
       loadMoreWrap.hidden = true;
       statusEl.textContent =
-        'Введіть щонайменше 2 літери прізвища або імені. Пошук враховує відмінки та апостроф.';
+        'Введіть щонайменше 2 літери ПІБ або оберіть тип нагороди для перегляду списку.';
       return;
     }
 
-    const qTokens = tokenizeForSearch(q);
-    const matched = [];
-    let awardsMatched = 0;
-    let depMatched = 0;
-
-    if (state.scope === 'all' || state.scope === 'awards') {
-      for (const entry of state.awards) {
-        if (state.category !== 'all' && entry.raw.c !== state.category) continue;
-        if (matchesQueryTokens(qTokens, entry.tokens, entry.stems)) {
-          matched.push(entry);
-          awardsMatched++;
-        }
-      }
+    if (!state.loaded) {
+      ensureDataLoaded();
+      return;
     }
 
-    if (state.scope === 'all' || state.scope === 'deprivations') {
-      for (const entry of state.deprivations) {
-        if (matchesQueryTokens(qTokens, entry.tokens, entry.stems)) {
-          matched.push(entry);
-          depMatched++;
-        }
+    const qTokens = hasMinQuery ? tokenizeForSearch(q) : [];
+    const matched = [];
+
+    for (const entry of state.awards) {
+      if (state.category !== 'all' && entry.raw.c !== state.category) continue;
+      if (state.awardName !== 'all' && entry.raw.a !== state.awardName) continue;
+      if (qTokens.length > 0 && !matchesQueryTokens(qTokens, entry.tokens, entry.stems)) {
+        continue;
       }
+      matched.push(entry);
     }
 
     state.matched = matched;
@@ -400,15 +410,13 @@ export function initRegistryApp({ base }) {
 
     if (matched.length === 0) {
       loadMoreWrap.hidden = true;
-      statusEl.textContent = `За запитом «${q}» збігів не знайдено. Перевірте написання або введіть лише прізвище.`;
+      statusEl.textContent = hasMinQuery
+        ? `За запитом «${q}» збігів не знайдено. Перевірте написання або скиньте фільтр нагород.`
+        : 'За обраним фільтром записів не знайдено.';
       return;
     }
 
-    const parts = [];
-    if (awardsMatched > 0) parts.push(`нагороджень 2026: ${awardsMatched}`);
-    if (depMatched > 0) parts.push(`позбавлень (РНБО): ${depMatched}`);
-    statusEl.textContent = `Знайдено записів: ${matched.length} (${parts.join(', ')}).`;
-
+    statusEl.textContent = `Знайдено записів: ${numFmt.format(matched.length)}.`;
     appendNextPage();
   }
 
@@ -431,30 +439,15 @@ export function initRegistryApp({ base }) {
     searchInput.focus();
   });
 
-  scopeButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.scope = btn.dataset.scope;
-      scopeButtons.forEach((b) =>
-        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false')
-      );
-      if (categorySelect) {
-        categorySelect.disabled = state.scope === 'deprivations';
-      }
-      syncUrl();
-      if (hasMinimumQueryLength(state.query, 2)) {
-        ensureDataLoaded();
-        runSearch({ updateUrl: false });
-      }
-    });
-  });
-
   categorySelect?.addEventListener('change', () => {
     state.category = categorySelect.value;
-    syncUrl();
-    if (hasMinimumQueryLength(state.query, 2)) {
-      ensureDataLoaded();
-      runSearch({ updateUrl: false });
-    }
+    populateAwardNameOptions(state.category, 'all');
+    runSearch({ updateUrl: true });
+  });
+
+  awardNameSelect?.addEventListener('change', () => {
+    state.awardName = awardNameSelect.value;
+    runSearch({ updateUrl: true });
   });
 
   loadMoreBtn?.addEventListener('click', appendNextPage);
@@ -510,6 +503,6 @@ export function initRegistryApp({ base }) {
     });
   });
 
-  // Initial status message (or auto-run if ?q= was provided in URL)
+  // Initial status message (or auto-run if ?q= or ?cat= was provided in URL)
   runSearch({ updateUrl: false });
 }
