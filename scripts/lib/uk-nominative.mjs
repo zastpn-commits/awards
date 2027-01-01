@@ -104,54 +104,155 @@ function titleCaseToken(token) {
 
 export function normalizeAwardName(rawAward) {
   if (!rawAward) return '';
-  let s = normalizeTypo(rawAward).replace(/[:;.]+$/, '').trim();
+  let s = normalizeTypo(rawAward)
+    .replace(/[:;.–—\-]+$/, '')
+    .replace(/\(\s*посмертно\s*\)?/gi, '')
+    .replace(/’’/g, '«')
+    .replace(/«\s*3а\s+/gi, '«За ')
+    .replace(/\b3а\s+/gi, 'За ')
+    .replace(/Хмельни-цького/gi, 'Хмельницького')
+    .replace(/Украіні/gi, 'Україні')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  // Fix Cyrillic Roman numerals before "ступеня" and missing space before "ступеня"
-  s = s.replace(/([ІI]{1,3}|IV|V)\s*ступеня/gi, (_, num) => {
-    const latin = num.toUpperCase().replace(/І/g, 'I');
-    return `${latin} ступеня`;
+  // Fix Cyrillic/OCR Roman numerals before "ступеня" and missing space before "ступеня"
+  s = s.replace(/(?:^|\s)([ІI]{1,3}|Ш|[ІI]V|IV|V)\s*ступеня/gi, (_, num) => {
+    const up = num.toUpperCase();
+    const latin = up === 'Ш' ? 'III' : up.replace(/І/g, 'I');
+    return ` ${latin} ступеня`;
   });
 
-  // Normalize instrumental / accusative / plural prefixes to singular nominative
+  // Normalize instrumental / accusative / plural / typo prefixes to singular nominative
   s = s
-    .replace(/^Орденом(?=\s|$)/iu, 'Орден')
-    .replace(/^Медаллю(?=\s|$)/iu, 'Медаль')
+    .replace(/^Про\s+присвоєння\s+(?:[А-ЯІЇЄҐ]\.\s*[А-ЯІЇЄҐа-яіїєґ'’ʼ\-]+\s+)?почесного\s+звання/iu, 'Почесне звання')
+    .replace(/^Орден\s+орденом(?=\s|$)/iu, 'Орден')
+    .replace(/^Орденом(?=\s|«|$)/iu, 'Орден ')
+    .replace(/^Орданом(?=\s|«|$)/iu, 'Орден ')
+    .replace(/^Медаллю(?=\s|«|$)/iu, 'Медаль ')
     .replace(/^Відзнакою\s+Президента\s+України(?=\s|$)/iu, 'Відзнака Президента України')
     .replace(/^Відзнакою(?=\s|$)/iu, 'Відзнака')
-    .replace(/^Почесні\s+звання(?=\s|$)/iu, 'Почесне звання')
+    .replace(/^Почесні\s+зван[ни]я(?=\s|$)/iu, 'Почесне звання')
     .replace(/^Почесним\s+званням(?=\s|$)/iu, 'Почесне звання')
     .replace(/^Національну\s+премію(?=\s|$)/iu, 'Національна премія')
     .replace(/^Державну\s+премію(?=\s|$)/iu, 'Державна премія')
-    .replace(/^Премію(?=\s|$)/iu, 'Премія');
+    .replace(/^Премію(?=\s|$)/iu, 'Премія')
+    .replace(/^«За\s+мужність»/iu, 'Орден «За мужність»')
+    .replace(/^«За\s+заслуги»/iu, 'Орден «За заслуги»')
+    .replace(/^Данила\s+Галицького$/iu, 'Орден Данила Галицького')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  // Fix missing quotes / dashes on specific President distinctions
-  s = s
-    .replace(
-      /^Відзнака Президента України Хрест бойових заслуг$/i,
-      'Відзнака Президента України «Хрест бойових заслуг»'
-    )
-    .replace(
-      /^Відзнака Президента України\s*[-–—]\s*Хрест Івана Мазепи$/i,
-      'Відзнака Президента України — Хрест Івана Мазепи'
-    )
-    .replace(
-      /^Відзнака(?:\s+Президента\s+України)?\s+«Іменна вогнепальна зброя»$/i,
-      'Відзнака «Іменна вогнепальна зброя»'
-    );
+  // Extract degree if present anywhere (avoid \b after Cyrillic "ступеня")
+  const degMatch = /(?:^|\s)(I{1,3}|IV|V)\s+ступеня(?=$|[\s,.;:–—\-])/i.exec(s);
+  const degSuffix = degMatch ? ` ${degMatch[1].toUpperCase()} ступеня` : '';
 
-  // De-ALL-CAPS honorific titles inside «...» (e.g. «ЗАСЛУЖЕНИЙ ЛІКАР УКРАЇНИ» -> «Заслужений лікар України»)
-  s = s.replace(/«([^»]+)»/g, (full, inner) => {
-    const trimmed = inner.trim();
-    const lettersOnly = trimmed.replace(/[^А-ЯІЇЄҐа-яіїєґ]/g, '');
-    if (lettersOnly.length >= 4 && lettersOnly === lettersOnly.toUpperCase()) {
-      const lowered = trimmed.toLowerCase();
-      const restored =
-        lowered[0].toUpperCase() +
-        lowered.slice(1).replace(/україни/gi, 'України');
-      return `«${restored}»`;
+  // 1. Canonical Hero of Ukraine
+  if (/звання\s+геро[йя]\s+україни/i.test(s)) {
+    if (/ордена\s+держави/i.test(s)) {
+      return 'Звання Герой України з врученням ордена Держави';
     }
-    return `«${trimmed}»`;
-  });
+    return 'Звання Герой України з врученням ордена «Золота Зірка»';
+  }
+
+  // 2. Canonical Orders of Ukraine (strip accidental person/title tails)
+  if (/орден/i.test(s)) {
+    if (/свободи/i.test(s)) return 'Орден Свободи';
+    if (/ярослава\s+мудрого/i.test(s)) return `Орден князя Ярослава Мудрого${degSuffix}`;
+    if (/за\s+заслуги/i.test(s)) return `Орден «За заслуги»${degSuffix}`;
+    if (/богдана\s+хмельницького/i.test(s)) return `Орден Богдана Хмельницького${degSuffix}`;
+    if (/героїв\s+небесної\s+сотні/i.test(s)) return 'Орден Героїв Небесної Сотні';
+    if (/за\s+мужність/i.test(s)) return `Орден «За мужність»${degSuffix}`;
+    if (/княгині\s+ольги/i.test(s)) return `Орден княгині Ольги${degSuffix}`;
+    if (/данила\s+галицького/i.test(s)) return 'Орден Данила Галицького';
+    if (/доблесну\s+шахтарську\s+працю/i.test(s)) {
+      return `Орден «За доблесну шахтарську працю»${degSuffix}`;
+    }
+  }
+
+  // 3. Canonical Medals of Ukraine
+  if (/медал/i.test(s) && !/ювілейн/i.test(s)) {
+    if (/військову\s+службу/i.test(s)) return 'Медаль «За військову службу Україні»';
+    if (/захиснику\s+вітчизни/i.test(s)) return 'Медаль «Захиснику Вітчизни»';
+    if (/бездоганну\s+службу/i.test(s)) return `Медаль «За бездоганну службу»${degSuffix}`;
+    if (/працю\s+[іта]+\s+звитягу/i.test(s)) return 'Медаль «За працю і звитягу»';
+    if (/врятоване\s+життя/i.test(s)) return 'Медаль «За врятоване життя»';
+  }
+
+  // 4. Canonical Presidential Distinctions
+  if (/відзнак/i.test(s) || /хрест\s+(?:бойових\s+заслуг|івана\s+мазепи)/i.test(s)) {
+    if (/хрест\s+бойових\s+заслуг/i.test(s)) {
+      return 'Відзнака Президента України «Хрест бойових заслуг»';
+    }
+    if (/хрест(?:ом)?\s+івана\s+мазепи/i.test(s)) {
+      return 'Відзнака Президента України — Хрест Івана Мазепи';
+    }
+    if (/золоте\s+серце/i.test(s)) {
+      return 'Відзнака Президента України «Золоте серце»';
+    }
+    if (/національна\s+легенда/i.test(s)) {
+      return 'Відзнака Президента України «Національна легенда України»';
+    }
+    if (/майбутнє\s+україни/i.test(s)) {
+      return 'Відзнака Президента України «Майбутнє України»';
+    }
+    if (/іменна\s+вогнепальна\s+зброя/i.test(s)) {
+      return 'Відзнака «Іменна вогнепальна зброя»';
+    }
+    if (/20\s+років\s+незалежності/i.test(s)) {
+      return 'Відзнака Президента України — ювілейна медаль «20 років незалежності України»';
+    }
+    if (/25\s+років\s+незалежності/i.test(s)) {
+      return 'Відзнака Президента України — ювілейна медаль «25 років незалежності України»';
+    }
+  }
+
+  // 5. Canonical State & National Prizes (strip year and accidental laureate tails)
+  if (/премі/i.test(s)) {
+    if (/тараса\s+шевченка/i.test(s)) return 'Національна премія України імені Тараса Шевченка';
+    if (/бориса\s+патона/i.test(s)) return 'Національна премія України імені Бориса Патона';
+    if (/олександра\s+довженка/i.test(s)) return 'Державна премія України імені Олександра Довженка';
+    if (/галузі\s+науки\s+і\s+техніки/i.test(s)) {
+      return 'Державна премія України в галузі науки і техніки';
+    }
+    if (/галузі\s+архітектури/i.test(s)) return 'Державна премія України в галузі архітектури';
+    if (/галузі\s+освіти/i.test(s)) return 'Державна премія України в галузі освіти';
+    s = s.replace(/\s+\d{4}\s+року.*$/i, '').trim();
+  }
+
+  // 6. Canonical Honorific Titles (fix VRU OCR typos & stray suffixes)
+  if (/почесне\s+звання/i.test(s)) {
+    if (/мати-героїня/i.test(s)) return 'Почесне звання «Мати-героїня»';
+    const quotedM = /«([^»]+)»/.exec(s);
+    if (quotedM) {
+      let inner = quotedM[1].trim();
+      // Merge accidental split quotes like «Заслужений працівник сільського» ГОСПОДАРСТВА УКРАЇНИ«
+      if (/сільського$/i.test(inner) && /господарства/i.test(s)) {
+        inner = 'Заслужений працівник сільського господарства України';
+      }
+      const lettersOnly = inner.replace(/[^А-ЯІЇЄҐа-яіїєґ]/g, '');
+      if (lettersOnly.length >= 4 && lettersOnly === lettersOnly.toUpperCase()) {
+        inner = inner.toLowerCase();
+      }
+      inner = inner
+        .replace(/^заслуженим(?=\s|$)/i, 'Заслужений')
+        .replace(/^залужений(?=\s|$)/i, 'Заслужений')
+        .replace(/^заслуженний(?=\s|$)/i, 'Заслужений')
+        .replace(/прашвник/gi, 'працівник')
+        .replace(/працвник/gi, 'працівник')
+        .replace(/мистетв/gi, 'мистецтв')
+        .replace(/куль\s+тури/gi, 'культури')
+        .replace(/фарма[цщ][їі]/gi, 'фармації')
+        .replace(/сільськогогосподарства/gi, 'сільського господарства')
+        .replace(/фізичної\s+культури\s+та\s+спорту/gi, 'фізичної культури і спорту')
+        .replace(/україн[иі](?=$|\s)/gi, 'України')
+        .trim();
+      if (!/України$/i.test(inner) && /^(?:Заслужений|Народний)(?=\s|$)/i.test(inner)) {
+        inner = `${inner} України`;
+      }
+      inner = capitalizeFirst(inner);
+      return `Почесне звання «${inner}»`;
+    }
+  }
 
   return capitalizeFirst(s);
 }
@@ -1214,18 +1315,30 @@ export function toNominativeUnitName(rawUnit) {
   if (!rawUnit) return '';
   let s = normalizeTypo(rawUnit);
 
-  // Feminine accusative unit head ("... бригаду ...", "... ескадрилью ...", "... частину ...")
-  const femHeadMatch = /(^|\s)(бригаду|ескадрилью|частину)(?=\s|$)/iu.exec(s);
+  // Feminine accusative unit head ("... бригаду ...", "... ескадрилью ...", "... частину ...", "... комендатуру ...")
+  const femHeadMatch = /(^|\s)(бригаду|ескадрилью|частину|комендатуру|групу|роту|дивізію)(?=\s|$)/iu.exec(s);
   if (femHeadMatch) {
     let headPart = s.slice(0, femHeadMatch.index + femHeadMatch[0].length);
     const tailPart = s.slice(femHeadMatch.index + femHeadMatch[0].length);
     for (const [re, rep] of FEM_UNIT_ADJ_REPLACEMENTS) {
       headPart = headPart.replace(re, rep);
     }
+    // Generic feminine accusative adjective converter before the unit head (e.g. президентську -> президентська, прикордонну -> прикордонна)
     headPart = headPart
-      .replace(/(^|\s)бригаду(?=\s|$)/iu, '$1бригада')
-      .replace(/(^|\s)ескадрилью(?=\s|$)/iu, '$1ескадрилья')
-      .replace(/(^|\s)частину(?=\s|$)/iu, '$1частина');
+      .split(/\s+/)
+      .map((tok) => {
+        if (/^(?:бригаду|ескадрилью|частину|комендатуру|групу|роту|дивізію)$/i.test(tok)) {
+          return tok.replace(/ю$/i, 'я').replace(/у$/i, 'а');
+        }
+        if (/(?:ську|цьку|зьку|ну|ву|ту|ду|лу|ру|чу|жу|шу|щу|ку|гу|ху|му|бу|пу|фу)$/i.test(tok) && tok.length >= 5) {
+          return tok.slice(0, -1) + 'а';
+        }
+        if (/(?:ню|ю)$/i.test(tok) && !/[аеєиіїоуюя]ю$/i.test(tok) && tok.length >= 5) {
+          return tok.slice(0, -1) + 'я';
+        }
+        return tok;
+      })
+      .join(' ');
     s = headPart + tailPart;
   }
 
@@ -1238,7 +1351,7 @@ export function toNominativeUnitName(rawUnit) {
     .replace(/(^|\s)прикордонному\s+загону(?=\s|$)/iu, '$1прикордонний загін')
     .replace(/(^|\s)окремому\s+авіаційному\s+крилу(?=\s|$)/iu, '$1окреме авіаційне крило');
 
-  return s;
+  return capitalizeFirst(s);
 }
 
 export function toNominativePlaceRecipient(rawRecipient) {

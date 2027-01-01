@@ -123,7 +123,7 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
                 <div id="filter-categories" class="check-list"></div>
               </div>
 
-              <!-- 3. Specific award accordion with search -->
+              <!-- 3. Specific award accordion with search (degrees merged into base award) -->
               <details id="accordion-awards" class="filter-accordion">
                 <summary class="filter-accordion-summary">
                   <span>Конкретна нагорода</span>
@@ -141,6 +141,21 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
                   <div id="filter-awards-list" class="check-list check-list--scroll"></div>
                 </div>
               </details>
+
+              <!-- 4. Award degree filter (select: "Усі" by default; disabled/all for awards without degrees) -->
+              <div class="filter-group">
+                <label class="filter-group-title filter-group-title--label" for="filter-degree-select">
+                  Ступінь
+                </label>
+                <select id="filter-degree-select" class="degree-select">
+                  <option value="all">Усі</option>
+                  <option value="I">I ступінь</option>
+                  <option value="II">II ступінь</option>
+                  <option value="III">III ступінь</option>
+                  <option value="IV">IV ступінь</option>
+                  <option value="V">V ступінь</option>
+                </select>
+              </div>
 
               <!-- 4. Presidential decree accordion with search -->
               <details id="accordion-decrees" class="filter-accordion">
@@ -463,6 +478,27 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
     font-size: 0.82rem;
     font-weight: 600;
     color: var(--ink);
+  }
+
+  .filter-group-title--label {
+    display: block;
+  }
+
+  .degree-select {
+    width: 100%;
+    padding: 0.44rem 0.65rem;
+    font-family: var(--font-sans);
+    font-size: 0.84rem;
+    color: var(--ink);
+    background-color: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+  }
+
+  .degree-select:disabled {
+    opacity: 0.55;
+    background-color: var(--bg-subtle);
+    cursor: not-allowed;
   }
 
   .entity-grid {

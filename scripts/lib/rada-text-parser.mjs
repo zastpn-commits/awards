@@ -121,11 +121,13 @@ export function parseUnitDecree(rawText, meta) {
       );
     if (m) {
       const rest = stripTrailingPunct(m[1]);
-      if (rest && rest !== ':') {
+      // Skip list-intro lines like "такі військові частини Повітряних Сил Збройних Сил України:"
+      if (rest && rest !== ':' && !/^такі\s+військові\s+частини/i.test(rest)) {
         units.push(rest);
       }
       continue;
     }
+    if (/^такі\s+військові\s+частини/i.test(line)) continue;
     // Bullet or continuation unit line when header ended with ":"
     if (
       units.length === 0 &&

@@ -34,6 +34,19 @@ const CATEGORY_LABELS = {
   place_honor: 'Почесні відзнаки міст і громад',
 };
 
+const DEGREE_ORDER = ['I', 'II', 'III', 'IV', 'V'];
+const DEGREE_RE = /\s+(I{1,3}|IV|V)\s+ступеня$/i;
+
+function splitAwardDegree(awardName) {
+  if (!awardName) return { base: '', degree: '' };
+  const m = DEGREE_RE.exec(awardName);
+  if (!m) return { base: awardName, degree: '' };
+  return {
+    base: awardName.slice(0, m.index).trim(),
+    degree: m[1].toUpperCase(),
+  };
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -96,6 +109,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
   const awardsListEl = document.getElementById('filter-awards-list');
   const awardSearchInput = document.getElementById('filter-award-search');
   const badgeAwardsEl = document.getElementById('badge-awards-selected');
+  const degreeSelect = document.getElementById('filter-degree-select');
   const decreesListEl = document.getElementById('filter-decrees-list');
   const decreeSearchInput = document.getElementById('filter-decree-search');
   const badgeDecreesEl = document.getElementById('badge-decrees-selected');
@@ -113,6 +127,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
 
   const initialParams = new URLSearchParams(window.location.search);
   const paramEntity = initialParams.get('entity');
+  const paramDeg = initialParams.get('deg');
   const paramPage = Number.parseInt(initialParams.get('page') || '1', 10);
 
   const state = {
@@ -120,6 +135,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     entity: ['all', 'person', 'unit', 'place'].includes(paramEntity) ? paramEntity : 'all',
     categories: parseListParam(initialParams, 'cat'),
     awards: parseListParam(initialParams, 'award'),
+    degree: DEGREE_ORDER.includes(paramDeg) ? paramDeg : 'all',
     decrees: parseListParam(initialParams, 'decree'),
     years: parseListParam(initialParams, 'year'),
     rnboOnly: initialParams.get('rnbo') === '1',
@@ -150,6 +166,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     if (state.entity !== 'all') n++;
     n += state.categories.size;
     n += state.awards.size;
+    if (state.degree !== 'all') n++;
     n += state.decrees.size;
     n += state.years.size;
     if (state.rnboOnly) n++;
@@ -171,6 +188,9 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
 
     if (state.awards.size > 0) url.searchParams.set('award', [...state.awards].join('|'));
     else url.searchParams.delete('award');
+
+    if (state.degree !== 'all') url.searchParams.set('deg', state.degree);
+    else url.searchParams.delete('deg');
 
     if (state.decrees.size > 0) url.searchParams.set('decree', [...state.decrees].join('|'));
     else url.searchParams.delete('decree');
@@ -200,7 +220,10 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     if (ignore !== 'category' && state.categories.size > 0 && !state.categories.has(rec.category)) {
       return false;
     }
-    if (ignore !== 'award' && state.awards.size > 0 && !state.awards.has(rec.award)) {
+    if (ignore !== 'award' && state.awards.size > 0 && !state.awards.has(rec.awardBase)) {
+      return false;
+    }
+    if (ignore !== 'degree' && state.degree !== 'all' && rec.degree !== state.degree) {
       return false;
     }
     if (ignore !== 'decree' && state.decrees.size > 0 && !state.decrees.has(rec.decree)) {
@@ -281,12 +304,12 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
       'Немає доступних типів'
     );
 
-    // 2. Specific award counts (respect entity, category, decree, year, rnbo, query)
+    // 2. Specific award counts (degrees merged into awardBase)
     const awardCounts = new Map();
     for (const rec of queryFiltered) {
       if (!matchesBaseFilters(rec, { ignore: 'award' })) continue;
-      if (!rec.award) continue;
-      awardCounts.set(rec.award, (awardCounts.get(rec.award) || 0) + 1);
+      if (!rec.awardBase) continue;
+      awardCounts.set(rec.awardBase, (awardCounts.get(rec.awardBase) || 0) + 1);
     }
     for (const sel of state.awards) {
       if (!awardCounts.has(sel)) awardCounts.set(sel, 0);
@@ -323,6 +346,42 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
       },
       'Нагород не знайдено'
     );
+
+    // 2b. Degree select options (for awards without degrees, stays at "Усі")
+    if (degreeSelect) {
+      const degCounts = new Map();
+      for (const rec of queryFiltered) {
+        if (!matchesBaseFilters(rec, { ignore: 'degree' })) continue;
+        if (!rec.degree) continue;
+        degCounts.set(rec.degree, (degCounts.get(rec.degree) || 0) + 1);
+      }
+      const availableDegrees = DEGREE_ORDER.filter((d) => (degCounts.get(d) || 0) > 0);
+      degreeSelect.innerHTML = '';
+
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = 'Усі';
+      degreeSelect.appendChild(allOpt);
+
+      for (const d of availableDegrees) {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = `${d} ступінь (${numFmt.format(degCounts.get(d))})`;
+        degreeSelect.appendChild(opt);
+      }
+
+      if (availableDegrees.length === 0) {
+        state.degree = 'all';
+        degreeSelect.value = 'all';
+        degreeSelect.disabled = true;
+      } else {
+        degreeSelect.disabled = false;
+        if (state.degree !== 'all' && !availableDegrees.includes(state.degree)) {
+          state.degree = 'all';
+        }
+        degreeSelect.value = state.degree;
+      }
+    }
 
     // 3. Presidential decree counts
     const decreeCounts = new Map();
@@ -651,11 +710,15 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
           if (item.d && !decreeMeta.has(item.d)) decreeMeta.set(item.d, decDate);
           const searchStr = `${item.n || ''} ${item.d || ''}`;
           const tokens = tokenizeForSearch(searchStr);
+          const fullAward = item.a || CATEGORY_LABELS[item.c] || 'Державна нагорода';
+          const { base: awardBase, degree } = splitAwardDegree(fullAward);
           records.push({
             entity: 'person',
             name: item.n || '',
             category: item.c || 'other',
-            award: item.a || CATEGORY_LABELS[item.c] || 'Державна нагорода',
+            award: fullAward,
+            awardBase,
+            degree,
             decree: item.d || '',
             decreeDate: decDate,
             year: extractYear(decDate, item.d),
@@ -681,6 +744,8 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
           name: u.unit || '',
           category: 'unit_honor',
           award: 'Почесна відзнака Президента України «За мужність та відвагу»',
+          awardBase: 'Почесна відзнака Президента України «За мужність та відвагу»',
+          degree: '',
           decree: u.decreeNumber || '',
           decreeDate: u.decreeDate || '',
           year: extractYear(u.decreeDate, u.decreeNumber),
@@ -705,6 +770,8 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
           name: p.recipient || '',
           category: 'place_honor',
           award: p.awardType || 'Почесна відзнака',
+          awardBase: p.awardType || 'Почесна відзнака',
+          degree: '',
           decree: p.decreeNumber || '',
           decreeDate: p.decreeDate || '',
           year: extractYear(p.decreeDate, p.decreeNumber),
@@ -756,6 +823,11 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     runSearch({ updateUrl: true, resetPage: true });
   });
 
+  degreeSelect?.addEventListener('change', () => {
+    state.degree = degreeSelect.value;
+    runSearch({ updateUrl: true, resetPage: true });
+  });
+
   awardSearchInput?.addEventListener('input', () => {
     state.awardFilterQuery = awardSearchInput.value;
     const q = state.query.trim();
@@ -775,6 +847,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     state.entity = 'all';
     state.categories.clear();
     state.awards.clear();
+    state.degree = 'all';
     state.decrees.clear();
     state.years.clear();
     state.rnboOnly = false;
@@ -783,6 +856,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
     if (searchInput) searchInput.value = '';
     if (awardSearchInput) awardSearchInput.value = '';
     if (decreeSearchInput) decreeSearchInput.value = '';
+    if (degreeSelect) degreeSelect.value = 'all';
     if (rnboOnlyCheckbox) rnboOnlyCheckbox.checked = false;
     syncEntityButtons();
     runSearch({ updateUrl: true, resetPage: true });
