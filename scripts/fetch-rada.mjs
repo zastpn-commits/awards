@@ -196,9 +196,10 @@ export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = 
 
   const toFetch = yearCatalog.filter(
     (d) =>
-      d.category === 'award_person' ||
-      d.category === 'award_unit' ||
-      d.category === 'award_place'
+      !NO_TEXT_NPIX.has(d.npix) &&
+      (d.category === 'award_person' ||
+        d.category === 'award_unit' ||
+        d.category === 'award_place')
   );
 
   console.log(

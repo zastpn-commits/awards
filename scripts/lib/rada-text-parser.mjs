@@ -83,8 +83,10 @@ function extractBodyLines(rawText) {
     .map((l) => cleanText(l))
     .filter(Boolean);
 
-  // Trim footer starting at "Президент України"
-  const footerIdx = lines.findIndex((l) => /^Президент\s+України$/i.test(l));
+  // Trim footer starting at "Президент України" (alone or followed by signature like "Президент України В.ЯНУКОВИЧ")
+  const footerIdx = lines.findIndex((l) =>
+    /^Президент\s+України(?:\s+[А-ЯІЇЄҐ]\.\s*[А-ЯІЇЄҐ'’ʼ\-]+)?$/i.test(l)
+  );
   const content = footerIdx >= 0 ? lines.slice(0, footerIdx) : lines;
 
   // Find "постановляю:"
@@ -442,8 +444,10 @@ export function parsePersonDecree(rawText, meta) {
         const rawPersonSegment = cleanText(titleCaseInlineMatch[2]);
         const afterDash = titleCaseInlineMatch[3];
 
-        // Extract trailing 2-3 capitalized words (or "NAME (SURNAME)") as person name; preceding lowercase words are prefix role
-        const ecclM = /([А-ЯІЇЄҐ]{3,}\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment);
+        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical name (e.g. "ТИХОНА" in 407/2013)
+        const ecclM =
+          /([А-ЯІЇЄҐ]{3,}\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
+          /^([А-ЯІЇЄҐ]{3,})$/.exec(rawPersonSegment);
         const nameTailM =
           ecclM ||
           /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})$/.exec(rawPersonSegment);
@@ -555,6 +559,109 @@ export function parsePersonDecree(rawText, meta) {
         g: subGrounds || undefined,
         d: meta.nreg,
         pm: hasPm ? 1 : undefined,
+      });
+      i = nextIdx;
+      continue;
+    }
+
+    // Pattern E: Legacy 1991-2011 VRU 2-column ASCII table format:
+    // "БОГДАНОВА - головного тренера хокейного\nАнатолія Васильовича клубу ..."
+    // or merged on 1 line: "БУБКУ - президента Національного олімпійського Сергія Назаровича комітету України"
+    const legacyTwoColMatch =
+      /^([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+[\u2014\u2013\-]\s+(.+)$/.exec(
+        line
+      );
+    if (
+      legacyTwoColMatch &&
+      !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
+        legacyTwoColMatch[1]
+      )
+    ) {
+      const surname = legacyTwoColMatch[1].trim();
+      let posPart = legacyTwoColMatch[2].trim();
+      let givenPart = '';
+      let nextIdx = i + 1;
+
+      // Case 1: Next line starts with Given + Patronymic (and optional position continuation)
+      if (nextIdx < body.length) {
+        const nextLine = body[nextIdx];
+        const givenLineM =
+          /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})(?:\s+(.*))?$/.exec(
+            nextLine
+          );
+        if (
+          givenLineM &&
+          !isAwardHeaderLine(nextLine) &&
+          !ADMIN_CLAUSE_RE.test(nextLine) &&
+          !SUBHEADER_RE.test(nextLine) &&
+          !isQuotedAllCapsTitle(nextLine) &&
+          !/^[А-ЯІЇЄҐ]{2,}\s+[\u2014\u2013\-]\s+/.test(nextLine)
+        ) {
+          // Verify 2nd word looks like a Ukrainian patronymic or short 2-word given line
+          const gWords = givenLineM[1].split(/\s+/);
+          const hasPatSuffix =
+            gWords.length >= 2 &&
+            /(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі])$/i.test(
+              gWords[gWords.length - 1]
+            );
+          const isOnlyNameLine = !givenLineM[2];
+          if (hasPatSuffix || isOnlyNameLine) {
+            givenPart = givenLineM[1].trim();
+            if (givenLineM[2]) {
+              posPart = `${posPart} ${givenLineM[2].trim()}`.trim();
+            }
+            nextIdx++;
+          }
+        }
+      }
+
+      // Case 2: Given + Patronymic got merged inside posPart on the same line
+      if (!givenPart) {
+        const embeddedM =
+          /\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]))(?=\s|[.,;]|$)/i.exec(
+            posPart
+          );
+        if (embeddedM) {
+          givenPart = embeddedM[1].trim();
+          posPart = (
+            posPart.slice(0, embeddedM.index) +
+            ' ' +
+            posPart.slice(embeddedM.index + embeddedM[0].length)
+          )
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
+      }
+
+      // Consume any trailing wrapped continuation lines of position
+      while (nextIdx < body.length) {
+        const cand = body[nextIdx];
+        if (
+          !cand ||
+          DASH_ONLY_RE.test(cand) ||
+          isAwardHeaderLine(cand) ||
+          ADMIN_CLAUSE_RE.test(cand) ||
+          SUBHEADER_RE.test(cand) ||
+          isQuotedAllCapsTitle(cand) ||
+          /^[А-ЯІЇЄҐ]{2,}(?:\s+[А-ЯІЇЄҐ]{2,})?\s+[\u2014\u2013\-]\s+/.test(cand) ||
+          isLikelyPersonStartLine(cand, body[nextIdx + 1] || '')
+        ) {
+          break;
+        }
+        posPart = `${posPart} ${cand}`.trim();
+        nextIdx++;
+      }
+
+      const fullName = givenPart ? `${surname} ${givenPart}` : surname;
+      const { position, posthumous } = parsePositionAndPosthumous(posPart);
+      items.push({
+        n: stripTrailingPunct(fullName.replace(POSTHUMOUS_REPLACE_RE, '')),
+        a: currentAward,
+        c: categorizeAwardName(currentAward),
+        p: position,
+        g: subGrounds || undefined,
+        d: meta.nreg,
+        pm: posthumous || POSTHUMOUS_RE.test(fullName) ? 1 : undefined,
       });
       i = nextIdx;
       continue;
