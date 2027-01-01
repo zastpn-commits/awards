@@ -584,54 +584,36 @@ export function parsePersonDecree(rawText, meta) {
       let givenPart = '';
       let nextIdx = i + 1;
 
-      // Case 1: Next line starts with Given + Patronymic (and optional position continuation)
+      // Case 1: Next line starts with Given + Patronymic (and optional position continuation starting with uppercase or lowercase)
+      const PAT_SUFFIX_RE =
+        /(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]|ічн[аиуі]|огли|кизи|гизи)$/i;
+
       if (nextIdx < body.length) {
         const nextLine = body[nextIdx];
-        const givenLineM =
-          /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})(?:\s+(.*))?$/.exec(
-            nextLine
-          );
         if (
-          givenLineM &&
           !isAwardHeaderLine(nextLine) &&
           !ADMIN_CLAUSE_RE.test(nextLine) &&
           !SUBHEADER_RE.test(nextLine) &&
           !isQuotedAllCapsTitle(nextLine) &&
           !/^[А-ЯІЇЄҐ]{2,}\s+[\u2014\u2013\-]\s+/.test(nextLine)
         ) {
-          // Verify 2nd word looks like a Ukrainian patronymic or short 2-word given line
-          const gWords = givenLineM[1].split(/\s+/);
-          const hasPatSuffix =
-            gWords.length >= 2 &&
-            /(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі])$/i.test(
-              gWords[gWords.length - 1]
+          // Match strictly 2 words first (Given + Patronymic) so trailing capitalized org names stay in position!
+          const twoWordM =
+            /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)(?:[.,;]?)(?:\s+(.*))?$/.exec(
+              nextLine
             );
-          const isOnlyNameLine = !givenLineM[2];
-          if (hasPatSuffix || isOnlyNameLine) {
-            givenPart = givenLineM[1].trim();
-            if (givenLineM[2]) {
-              posPart = `${posPart} ${givenLineM[2].trim()}`.trim();
+          const oneWordOnlyM =
+            /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)[.,;]?$/.exec(nextLine);
+          if (twoWordM && (PAT_SUFFIX_RE.test(twoWordM[2]) || !twoWordM[3])) {
+            givenPart = `${twoWordM[1]} ${twoWordM[2]}`.trim();
+            if (twoWordM[3]) {
+              posPart = `${posPart} ${twoWordM[3].trim()}`.trim();
             }
             nextIdx++;
+          } else if (oneWordOnlyM) {
+            givenPart = oneWordOnlyM[1].trim();
+            nextIdx++;
           }
-        }
-      }
-
-      // Case 2: Given + Patronymic got merged inside posPart on the same line
-      if (!givenPart) {
-        const embeddedM =
-          /\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]))(?=\s|[.,;]|$)/i.exec(
-            posPart
-          );
-        if (embeddedM) {
-          givenPart = embeddedM[1].trim();
-          posPart = (
-            posPart.slice(0, embeddedM.index) +
-            ' ' +
-            posPart.slice(embeddedM.index + embeddedM[0].length)
-          )
-            .replace(/\s+/g, ' ')
-            .trim();
         }
       }
 
@@ -652,6 +634,25 @@ export function parsePersonDecree(rawText, meta) {
         }
         posPart = `${posPart} ${cand}`.trim();
         nextIdx++;
+      }
+
+      // Case 2: Given + Patronymic got merged inside posPart (either on line 1 or via wrapped line 2)
+      if (!givenPart) {
+        const embeddedM =
+          /(?:^|[\s,])([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]|ічн[аиуі]))(?=\s|[.,;]|$)/.exec(
+            posPart
+          );
+        if (embeddedM) {
+          givenPart = embeddedM[1].trim();
+          const cutStart = embeddedM.index + (embeddedM[0].startsWith(',') ? 1 : 0);
+          posPart = (
+            posPart.slice(0, cutStart) +
+            ' ' +
+            posPart.slice(embeddedM.index + embeddedM[0].length)
+          )
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
       }
 
       const fullName = givenPart ? `${surname} ${givenPart}` : surname;
