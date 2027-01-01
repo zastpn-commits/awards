@@ -12,6 +12,7 @@
  */
 
 import { extractPlaceAwardType } from './rada-classifier.mjs';
+import { isKnownGivenName } from './uk-nominative.mjs';
 
 const DASH_ONLY_RE = /^[\u2014\u2013\-–—]+$/;
 const DASH_SEP_RE = /\s+[\u2014\u2013\-]\s+/;
@@ -598,16 +599,36 @@ export function parsePersonDecree(rawText, meta) {
           !/^[А-ЯІЇЄҐ]{2,}\s+[\u2014\u2013\-]\s+/.test(nextLine)
         ) {
           // Match strictly 2 words first (Given + Patronymic) so trailing capitalized org names stay in position!
+          // Allow uppercase after hyphen for compound given names like "Петра-Іосифа Петровича".
           const twoWordM =
-            /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)(?:[.,;]?)(?:\s+(.*))?$/.exec(
+            /^([А-ЯІЇЄҐ][А-ЯІЇЄҐа-яіїєґ'’ʼ\-]+)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)(?:[.,;]?)(?:\s+(.*))?$/.exec(
               nextLine
             );
+          const particleGivenM =
+            /^((?:да|де|ді|ван|фон)\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)(?:[.,;]?)(?:\s+(.*))?$/i.exec(
+              nextLine
+            );
+          const singleGivenM =
+            /^([А-ЯІЇЄҐ][А-ЯІЇЄҐа-яіїєґ'’ʼ\-]+)(?:[.,;]?)(?:\s+(.*))?$/.exec(nextLine);
           const oneWordOnlyM =
-            /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)[.,;]?$/.exec(nextLine);
+            /^([А-ЯІЇЄҐ][А-ЯІЇЄҐа-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)[.,;]?$/.exec(nextLine);
+
           if (twoWordM && (PAT_SUFFIX_RE.test(twoWordM[2]) || !twoWordM[3])) {
             givenPart = `${twoWordM[1]} ${twoWordM[2]}`.trim();
             if (twoWordM[3]) {
               posPart = `${posPart} ${twoWordM[3].trim()}`.trim();
+            }
+            nextIdx++;
+          } else if (particleGivenM) {
+            givenPart = particleGivenM[1].trim();
+            if (particleGivenM[2]) {
+              posPart = `${posPart} ${particleGivenM[2].trim()}`.trim();
+            }
+            nextIdx++;
+          } else if (singleGivenM && isKnownGivenName(singleGivenM[1])) {
+            givenPart = singleGivenM[1].trim();
+            if (singleGivenM[2]) {
+              posPart = `${posPart} ${singleGivenM[2].trim()}`.trim();
             }
             nextIdx++;
           } else if (oneWordOnlyM) {
@@ -636,10 +657,10 @@ export function parsePersonDecree(rawText, meta) {
         nextIdx++;
       }
 
-      // Case 2: Given + Patronymic got merged inside posPart (either on line 1 or via wrapped line 2)
+      // Case 2: Given + Patronymic (including hyphenated like "Петра-Іосифа Петровича") got merged inside posPart
       if (!givenPart) {
         const embeddedM =
-          /(?:^|[\s,])([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]|ічн[аиуі]))(?=\s|[.,;]|$)/.exec(
+          /(?:^|[\s,])([А-ЯІЇЄҐ][А-ЯІЇЄҐа-яіїєґ'’ʼ\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:ович[ауі]?|евич[ауі]?|євич[ауі]?|йович[ауі]?|іч[ауі]?|ич[ауі]?|івн[аиуі]|ївн[аиуі]|овн[аиуі]|євн[аиуі]|евн[аиуі]|ічн[аиуі]))(?=\s|[.,;]|$)/.exec(
             posPart
           );
         if (embeddedM) {
@@ -652,6 +673,25 @@ export function parsePersonDecree(rawText, meta) {
           )
             .replace(/\s+/g, ' ')
             .trim();
+        }
+      }
+
+      // Case 3: Single known given name merged inside posPart (e.g. "мати п'яти дітей, с. Тереблече Марії Глибоцького району")
+      if (!givenPart) {
+        const capRe = /(?:^|[\s,])([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]{2,})(?=\s|[.,;]|$)/g;
+        let cm;
+        while ((cm = capRe.exec(posPart)) !== null) {
+          const word = cm[1];
+          const beforeSlice = posPart.slice(Math.max(0, cm.index - 18), cm.index);
+          if (/(?:імені|ім\.|м\.|с\.|смт\.?|«|"|„|“)\s*$/i.test(beforeSlice)) continue;
+          if (isKnownGivenName(word)) {
+            givenPart = word;
+            const cutStart = cm.index + (cm[0].startsWith(',') ? 1 : 0);
+            posPart = (posPart.slice(0, cutStart) + ' ' + posPart.slice(cm.index + cm[0].length))
+              .replace(/\s+/g, ' ')
+              .trim();
+            break;
+          }
         }
       }
 

@@ -1366,3 +1366,21 @@ export function toNominativePlaceRecipient(rawRecipient) {
     .replace(/^Народ(?:у|ові)(?=\s|$)/iu, 'Народ');
   return capitalizeFirst(s);
 }
+
+/**
+ * Checks whether a token (or any hyphenated component like "Петра-Іосифа")
+ * is a known Ukrainian or foreign given name (in any case).
+ */
+export function isKnownGivenName(token) {
+  if (!token) return false;
+  const parts = String(token)
+    .toLowerCase()
+    .replace(APOSTROPHE_RE, '’')
+    .replace(/[.,;:!?]+$/g, '')
+    .split('-')
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.some(
+    (p) => Boolean(MALE_GIVEN_MAP[p]) || Boolean(FEMALE_GIVEN_MAP[p]) || INDECLINABLE_MALE_GIVEN.has(p)
+  );
+}

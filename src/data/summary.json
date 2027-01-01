@@ -27,7 +27,7 @@
   "rnboAsOfDate": "31.12.2026",
   "counts": {
     "personDecrees": 4004,
-    "personAwards": 279699,
+    "personAwards": 279697,
     "unitAwards": 210,
     "placeAwards": 14,
     "rnboMatchedAwards": 95,
@@ -64,7 +64,7 @@
     },
     "2010": {
       "personDecrees": 136,
-      "personAwards": 21569,
+      "personAwards": 21567,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 10
@@ -274,7 +274,7 @@
       },
       {
         "name": "Орден князя Ярослава Мудрого III ступеня",
-        "count": 115
+        "count": 114
       },
       {
         "name": "Орден князя Ярослава Мудрого II ступеня",
@@ -384,7 +384,7 @@
     "title": [
       {
         "name": "Почесне звання «Мати-героїня»",
-        "count": 58363
+        "count": 58362
       },
       {
         "name": "Почесне звання «Заслужений лікар України»",
