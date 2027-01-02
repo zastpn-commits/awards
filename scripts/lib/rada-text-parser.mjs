@@ -27,6 +27,10 @@ const UPPER_SURNAME_LINE_RE =
 const PERSON_LINE_RE =
   /^(?:[\u2014\u2013\-•]\s*)?([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,})?)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ]+(?:-[А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’ʼ]+)*){0,3})(.*)$/;
 
+// Non-person ALL-CAPS tokens (acronyms, agencies, award keywords, Roman numerals)
+const NON_PERSON_UPPER_RE =
+  /^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|КАБІНЕТУ|МІНІСТЕРСТВУ|ВЕРХОВНОЇ|КОМІТЕТУ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|НАНУ|АМН|МНС|ДСНС|ЗСУ|МВС|СБУ|НГУ|ДПСУ|НАБУ|САП|ДБР|БЕБ|ЦВК|КСУ|НБУ|МОЗ|МОН|МЗС|ВРП|КПІ|ТОВ|АТ|ДУ|КЗ|НТУУ|УЄФА|ФІФА|НАТО|ООН|ЄС|І|ІІ|ІІІ|I|II|III|IV|V|VI|VII|VIII|IX|X)$/i;
+
 // Non-award trailing administrative clauses
 const ADMIN_CLAUSE_RE =
   /^(?:\d+\.\s*)?(?:Установити\s+розмір|Цей\s+Указ\s+набирає\s+чинності|Кабінету\s+Міністрів|Міністерству\s+)/i;
@@ -255,6 +259,8 @@ function isAwardHeaderLine(line) {
 
 function isLikelyPersonStartLine(line, nextLine = '') {
   if (!line) return false;
+  const firstToken = line.replace(/^[\u2014\u2013\-•]\s*/, '').split(/\s+/)[0] || '';
+  if (NON_PERSON_UPPER_RE.test(firstToken)) return false;
   if (UPPER_SURNAME_LINE_RE.test(line)) return true;
   if (PERSON_LINE_RE.test(line)) return true;
   if (/^(?:Фон|Ван|Де|Да|Ді|Дос|Ла|Ле|Аль|Ель|Абу)\s+[А-ЯІЇЄҐA-Z]{2,}/u.test(line)) return true;
@@ -295,7 +301,7 @@ function parsePositionAndPosthumous(rawPos) {
 /**
  * Extracts multiple laureates from a single paragraph like Shevchenko (220/2026) or Dovzhenko (935/2026) prizes.
  */
-function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta) {
+function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta, sectionPosthumous = false) {
   const results = [];
   // Split off trailing ", – за ..." or "– за ..." work description if present
   let workGrounds = subGrounds;
@@ -314,11 +320,7 @@ function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta) {
   let m;
   while ((m = re.exec(peoplePart)) !== null) {
     const surname = m[1];
-    if (
-      /^(?:США|НАН|ЗСУ|МВС|СБУ|КПІ|ТОВ|АТ|ДУ|КЗ|НТУУ|І|ІІ|ІІІ|IV|V|VI|VII|VIII|IX|X)$/i.test(
-        surname
-      )
-    ) {
+    if (NON_PERSON_UPPER_RE.test(surname)) {
       continue;
     }
     matches.push({
@@ -373,7 +375,7 @@ function extractInlinePeopleFromClause(text, currentAward, subGrounds, meta) {
       p: position,
       g: workGrounds || undefined,
       d: meta.nreg,
-      pm: posthumous ? 1 : undefined,
+      pm: posthumous || sectionPosthumous ? 1 : undefined,
     });
   }
 
@@ -402,6 +404,7 @@ export function parsePersonDecree(rawText, meta) {
 
   let currentAward = normalizeAwardLabel(meta.nazva);
   let subGrounds = '';
+  let sectionPosthumous = false;
   let i = 0;
 
   while (i < body.length) {
@@ -427,6 +430,7 @@ export function parsePersonDecree(rawText, meta) {
     // Check if this is an award header line
     if (isAwardHeaderLine(line)) {
       subGrounds = '';
+      sectionPosthumous = false;
 
       // Protocol / royal / diplomatic inline decree:
       // e.g. "Нагородити орденом ... Його Королівську Величність АБДАЛЛУ II БІН АЛЬ-ХУСЕЙНА - Короля ..."
@@ -487,10 +491,7 @@ export function parsePersonDecree(rawText, meta) {
 
       // Avoid matching "УКРАЇНИ ..." or Roman numerals "III ступеня" as a person!
       const isRealInlinePerson =
-        inlineMatch &&
-        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
-          inlineMatch[1]
-        );
+        inlineMatch && !NON_PERSON_UPPER_RE.test(inlineMatch[1]);
 
       if (isRealInlinePerson) {
         // Award name is everything before the person (or before "творчому колективу")
@@ -503,7 +504,8 @@ export function parsePersonDecree(rawText, meta) {
           peopleSlice,
           currentAward,
           subGrounds,
-          meta
+          meta,
+          POSTHUMOUS_RE.test(awardPart)
         );
         items.push(...extracted);
         i++;
@@ -511,27 +513,25 @@ export function parsePersonDecree(rawText, meta) {
       }
 
       // Foreign leader inline decree: "Нагородити орденом Свободи Бориса ДЖОНСОНА - Прем'єр-міністра..."
-      // Anchor after the award suffix so "Свободи" / "Галицького" is never swallowed as part of the given name.
-      const foreignInlineMatch =
-        /^(.*?(?:(?:I{1,3}|IV|V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:I{1,3}|IV|V)\s+ступеня)?))\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/i.exec(
-          line
-        );
-      if (
-        foreignInlineMatch &&
-        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
-          foreignInlineMatch[3]
-        )
-      ) {
-        currentAward = normalizeAwardLabel(foreignInlineMatch[1]);
-        const { position, posthumous } = parsePositionAndPosthumous(foreignInlineMatch[4] || '');
+      // Split award prefix first (supporting both Latin and Cyrillic I/І), then match name case-sensitively
+      // so lowercase "ступеня" or "(посмертно)" can never be captured as a surname.
+      const awardSplitMatch = AWARD_INLINE_SUFFIX_RE.exec(line);
+      const foreignNameMatch = awardSplitMatch
+        ? /^([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/.exec(
+            awardSplitMatch[2].trim()
+          )
+        : null;
+      if (foreignNameMatch && !NON_PERSON_UPPER_RE.test(foreignNameMatch[2])) {
+        currentAward = normalizeAwardLabel(awardSplitMatch[1]);
+        const { position, posthumous } = parsePositionAndPosthumous(foreignNameMatch[3] || '');
         items.push({
-          n: `${foreignInlineMatch[3]} ${foreignInlineMatch[2]}`.trim(),
+          n: `${foreignNameMatch[2]} ${foreignNameMatch[1]}`.trim(),
           a: currentAward,
           c: categorizeAwardName(currentAward),
           p: position,
           g: subGrounds || undefined,
           d: meta.nreg,
-          pm: posthumous ? 1 : undefined,
+          pm: posthumous || POSTHUMOUS_RE.test(awardSplitMatch[1]) ? 1 : undefined,
         });
         i++;
         continue;
@@ -540,7 +540,7 @@ export function parsePersonDecree(rawText, meta) {
       // Single-person inline decree with Title-Case name (e.g. 388/2018, 407/2017, 463/2021)
       // or single ALL-CAPS ecclesiastical name with parenthetical surname (e.g. 1/2019 "ВАРФОЛОМІЯ (АРХОНДОНІСА)")
       const titleCaseInlineMatch =
-        /^(.*?(?:(?:I{1,3}|IV|V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|\d{4}\s+року|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:I{1,3}|IV|V)\s+ступеня)?))\s+(.+?)\s+[\u2014\u2013\-]\s+(.+)$/i.exec(
+        /^(.*?(?:(?:[IІ]{1,3}|[IІ]V|V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|\d{4}\s+року|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:[IІ]{1,3}|[IІ]V|V)\s+ступеня)?))\s+(.+?)\s+[\u2014\u2013\-]\s+(.+)$/i.exec(
           line
         );
       if (titleCaseInlineMatch) {
@@ -548,14 +548,16 @@ export function parsePersonDecree(rawText, meta) {
         const rawPersonSegment = cleanText(titleCaseInlineMatch[2]);
         const afterDash = titleCaseInlineMatch[3];
 
-        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical/monarch name (e.g. "ФЕОДОРА II", "КАРЛА XVI ГУСТАВА")
+        // Extract trailing 2-3 capitalized words (with optional parenthetical alias), ALL-CAPS Eastern name (e.g. "ЧЕ ЙОНГ ГЮ"),
+        // "NAME (SURNAME)", or single ALL-CAPS ecclesiastical/monarch name (e.g. "ФЕОДОРА II", "КАРЛА XVI ГУСТАВА")
         const ecclM =
+          /^([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{1,}){1,3})$/.exec(rawPersonSegment) ||
           /([А-ЯІЇЄҐ]{3,}(?:\s+(?:X{0,2}(?:IX|IV|V?I{0,3})|[ІХ]{1,4}))?\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
           /([А-ЯІЇЄҐ]{3,}(?:\s+(?:X{0,2}(?:IX|IV|V?I{0,3})|[ІХ]{1,4}))(?:\s+[А-ЯІЇЄҐ'’ʼ\-]{2,})*)$/.exec(rawPersonSegment) ||
           /([А-ЯІЇЄҐ]{3,})$/.exec(rawPersonSegment);
         const nameTailM =
           ecclM ||
-          /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})$/.exec(rawPersonSegment);
+          /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2}(?:\s*\([^)]+\))?)$/.exec(rawPersonSegment);
         if (nameTailM) {
           currentAward = normalizeAwardLabel(awardPart);
           const prefixRole = rawPersonSegment
@@ -582,10 +584,12 @@ export function parsePersonDecree(rawText, meta) {
       }
 
       // Pure award header line
+      sectionPosthumous = POSTHUMOUS_RE.test(line);
       currentAward = normalizeAwardLabel(line);
       // If next line is a quoted title/distinction subtitle (ALL-CAPS like «ЗАСЛУЖЕНИЙ ...» or Title-Case like "Національна легенда України"), merge it!
       if (i + 1 < body.length && (isQuotedAllCapsTitle(body[i + 1]) || isQuotedAwardSubtitle(body[i + 1]))) {
         const titlePart = cleanText(body[i + 1]);
+        if (POSTHUMOUS_RE.test(titlePart)) sectionPosthumous = true;
         currentAward = `${currentAward} ${titlePart}`.trim();
         i += 2;
         continue;
@@ -599,6 +603,7 @@ export function parsePersonDecree(rawText, meta) {
     if (isQuotedAllCapsTitle(line)) {
       currentAward = `Почесне звання ${cleanText(line)}`;
       subGrounds = '';
+      sectionPosthumous = POSTHUMOUS_RE.test(line);
       i++;
       continue;
     }
@@ -652,7 +657,7 @@ export function parsePersonDecree(rawText, meta) {
         nextIdx++;
       }
       const rawPos = posLines.join(' ');
-      const hasPm = POSTHUMOUS_RE.test(nameJoined) || POSTHUMOUS_RE.test(rawPos);
+      const hasPm = POSTHUMOUS_RE.test(nameJoined) || POSTHUMOUS_RE.test(rawPos) || sectionPosthumous;
       const fullName = stripTrailingPunct(nameJoined.replace(POSTHUMOUS_REPLACE_RE, ''));
       const { position } = parsePositionAndPosthumous(rawPos);
 
@@ -806,7 +811,7 @@ export function parsePersonDecree(rawText, meta) {
         p: position,
         g: subGrounds || undefined,
         d: meta.nreg,
-        pm: posthumous || POSTHUMOUS_RE.test(fullName) ? 1 : undefined,
+        pm: posthumous || POSTHUMOUS_RE.test(fullName) || sectionPosthumous ? 1 : undefined,
       });
       i = nextIdx;
       continue;
@@ -856,19 +861,25 @@ export function parsePersonDecree(rawText, meta) {
         p: position,
         g: subGrounds || undefined,
         d: meta.nreg,
-        pm: hasPm || posthumous ? 1 : undefined,
+        pm: hasPm || posthumous || sectionPosthumous ? 1 : undefined,
       });
       i = nextIdx;
       continue;
     }
 
     // Check Pattern C: Multi-person line OR prize laureate line with "– за ..." work grounds
-    const upperMatches = line.match(
-      /[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+/g
-    );
+    const upperMatches = (
+      line.match(/[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+/g) || []
+    ).filter((m) => !NON_PERSON_UPPER_RE.test(m.split(/\s+/)[0]));
     const hasWorkGrounds = /(?:,\s*|\s+)[\u2014\u2013\-]\s+за\s+/i.test(line);
-    if ((upperMatches && upperMatches.length >= 2) || (upperMatches && hasWorkGrounds)) {
-      const extracted = extractInlinePeopleFromClause(line, currentAward, subGrounds, meta);
+    if (upperMatches.length >= 2 || (upperMatches.length >= 1 && hasWorkGrounds)) {
+      const extracted = extractInlinePeopleFromClause(
+        line,
+        currentAward,
+        subGrounds,
+        meta,
+        sectionPosthumous
+      );
       if (extracted.length > 0) {
         items.push(...extracted);
         i++;
@@ -885,10 +896,8 @@ export function parsePersonDecree(rawText, meta) {
       const fullName = cleanText(`${surname} ${given}`).replace(POSTHUMOUS_RE, '').trim();
       const { position, posthumous } = parsePositionAndPosthumous(rest);
 
-      // Guard against false positives like "І. ..." or "УКРАЇНИ ..."
-      if (
-        !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|КАБІНЕТУ|МІНІСТЕРСТВУ|ВЕРХОВНОЇ|КОМІТЕТУ)$/i.test(surname)
-      ) {
+      // Guard against false positives like "І. ..." or "УКРАЇНИ ..." or "ДСНС України"
+      if (!NON_PERSON_UPPER_RE.test(surname)) {
         items.push({
           n: fullName,
           a: currentAward,
@@ -896,7 +905,7 @@ export function parsePersonDecree(rawText, meta) {
           p: position,
           g: subGrounds || undefined,
           d: meta.nreg,
-          pm: posthumous || POSTHUMOUS_RE.test(given) ? 1 : undefined,
+          pm: posthumous || POSTHUMOUS_RE.test(given) || sectionPosthumous ? 1 : undefined,
         });
         i++;
         continue;

@@ -271,6 +271,55 @@ describe('Rada decree text parser', () => {
     assert.equal(toNominativePosition(res.items[4].p), 'емір Держави Катар');
   });
 
+  it('inherits (посмертно) from award section headers only until the next section and rejects header/agency artifacts', () => {
+    const sample = `Указ
+Президента України
+Про відзначення державними нагородами України
+За особисту мужність постановляю:
+Нагородити орденом "За заслуги" ІІІ ступеня
+МОТОРНОГО
+Олександра Миколайовича
+-
+спеціального кореспондента
+Нагородити орденом “За мужність” ІІІ ступеня (посмертно)
+ЛЕВІНА
+Максима Євгеновича
+-
+фотокореспондента
+Нагородити медаллю "За працю і звитягу"
+ІВАНЕНКА
+Петра Івановича
+-
+інженера Спеціального загону
+ДСНС України
+Присвоїти звання Герой України з удостоєнням ордена “Золота Зірка” (посмертно)
+ШАТОХІНУ Сергію Миколайовичу - командирові відділення Головного управління ДСНС України в Одеській області.
+Нагородити орденом князя Ярослава Мудрого ІІ ступеня Валдіса ДОМБРОВСКІСА - Віце-президента Європейської Комісії.
+Президент України`;
+
+    const res = parsePersonDecree(sample, {
+      nreg: '394/2022',
+      nazva: 'Про відзначення державними нагородами України',
+    });
+
+    assert.equal(res.items.length, 5);
+    assert.equal(res.items[0].n, 'МОТОРНОГО Олександра Миколайовича');
+    assert.equal(res.items[0].pm, undefined);
+
+    assert.equal(res.items[1].n, 'ЛЕВІНА Максима Євгеновича');
+    assert.equal(res.items[1].pm, 1);
+
+    assert.equal(res.items[2].n, 'ІВАНЕНКА Петра Івановича');
+    assert.equal(res.items[2].pm, undefined);
+    assert.match(res.items[2].p, /ДСНС України/);
+
+    assert.equal(res.items[3].n, 'ШАТОХІНУ Сергію Миколайовичу');
+    assert.equal(res.items[3].pm, 1);
+
+    assert.equal(toNominativePersonName(res.items[4].n), 'Домбровскіс Валдіс');
+    assert.equal(res.items[4].pm, undefined);
+  });
+
   it('categorizes award types accurately', () => {
     assert.equal(categorizeAwardName('Звання Герой України'), 'hero');
     assert.equal(categorizeAwardName('Орденом Свободи'), 'order');
