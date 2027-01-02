@@ -47,6 +47,11 @@ function splitAwardDegree(awardName) {
   };
 }
 
+function formatAwardFilterLabel(awardBase) {
+  const m = /^Почесне\s+звання\s+«([^»]+)»$/i.exec(awardBase || '');
+  return m ? m[1] : awardBase;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -328,7 +333,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
         if (aSel !== bSel) return bSel - aSel;
         return b[1] - a[1] || ukCollator.compare(a[0], b[0]);
       })
-      .map(([name, count]) => ({ value: name, label: name, count }));
+      .map(([name, count]) => ({ value: name, label: formatAwardFilterLabel(name), count }));
 
     if (badgeAwardsEl) {
       badgeAwardsEl.hidden = state.awards.size === 0;
