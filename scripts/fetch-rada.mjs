@@ -18,8 +18,9 @@ const DOC_ZIP_URL = 'https://data.rada.gov.ua/ogd/zak/laws/data/csv/doc.zip';
 const IST_ZIP_URL = 'https://data.rada.gov.ua/ogd/zak/laws/data/csv/ist.zip';
 const USER_AGENT = 'OpenData';
 const TARGET_YEAR = 2026;
-const DELAY_MS = 180;
-const CONCURRENCY = 3;
+const DEFAULT_DELAY_MS = 2200;
+const CONCURRENCY = 1;
+const MAX_CONSECUTIVE_ERRORS = 5;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,10 +71,12 @@ async function fetchDecreeText(nreg, { retries = 3 } = {}) {
 
   const url = buildApiTextUrl(nreg);
   for (let attempt = 1; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
       const res = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(20000),
+        signal: controller.signal,
       });
       if (res.ok) {
         const text = await res.text();
@@ -82,22 +85,28 @@ async function fetchDecreeText(nreg, { retries = 3 } = {}) {
         return { cached: false, text };
       }
       if (res.status === 429 || res.status >= 500) {
-        await sleep(1500 * attempt);
+        await sleep(3000 * attempt);
         continue;
       }
       return { cached: false, error: `HTTP ${res.status}`, text: null };
     } catch (err) {
       if (attempt < retries) {
-        await sleep(1500 * attempt);
+        await sleep(3000 * attempt);
         continue;
       }
       return { cached: false, error: err?.message || String(err), text: null };
+    } finally {
+      clearTimeout(timer);
     }
   }
   return { cached: false, error: 'Max retries exceeded', text: null };
 }
 
-export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = {}) {
+export async function syncRada({
+  forceZip = false,
+  targetYear = TARGET_YEAR,
+  delayMs = DEFAULT_DELAY_MS,
+} = {}) {
   mkdirSync(rawDir, { recursive: true });
   mkdirSync(textsDir, { recursive: true });
 
@@ -210,11 +219,13 @@ export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = 
 
   let fetched = 0;
   let cached = 0;
+  let consecutiveErrors = 0;
+  let abortedDueToLimit = false;
   const errors = [];
   let cursor = 0;
 
   async function worker() {
-    while (cursor < toFetch.length) {
+    while (cursor < toFetch.length && !abortedDueToLimit) {
       const idx = cursor++;
       const d = toFetch[idx];
       const res = await fetchDecreeText(d.nreg);
@@ -222,13 +233,22 @@ export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = 
         cached++;
       } else if (res.error) {
         errors.push({ nreg: d.nreg, error: res.error, npix: d.npix });
-        await sleep(DELAY_MS);
+        consecutiveErrors++;
+        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          abortedDueToLimit = true;
+          console.error(
+            `[Rada] Stopping early after ${consecutiveErrors} consecutive errors (likely rate-limit).`
+          );
+          break;
+        }
+        await sleep(delayMs);
       } else {
+        consecutiveErrors = 0;
         fetched++;
         if (fetched % 20 === 0) {
           console.log(`[Rada] Downloaded ${fetched} (cached ${cached}) / ${toFetch.length}...`);
         }
-        await sleep(DELAY_MS);
+        await sleep(delayMs);
       }
     }
   }
@@ -236,17 +256,19 @@ export async function syncRada({ forceZip = false, targetYear = TARGET_YEAR } = 
   await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
   console.log(
-    `[Rada] Texts ready: fetched=${fetched}, cached=${cached}, errors=${errors.length}`
+    `[Rada] Texts ready: fetched=${fetched}, cached=${cached}, errors=${errors.length}, aborted=${abortedDueToLimit}`
   );
   if (errors.length > 0) {
     console.log('[Rada] Fetch errors:', errors);
   }
 
-  return { counts, noTextCardsCount: noTextCards.length, fetched, cached, errors };
+  return { counts, noTextCardsCount: noTextCards.length, fetched, cached, errors, abortedDueToLimit };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const forceZip = process.argv.includes('--force-zip');
+  const delayArg = process.argv.find((a) => a.startsWith('--delay='));
+  const delayMs = delayArg ? Number.parseInt(delayArg.slice('--delay='.length), 10) : DEFAULT_DELAY_MS;
   const yearsArg = process.argv.find((a) => a.startsWith('--years='));
   const yearArg = process.argv.find((a) => a.startsWith('--year='));
   let years = [TARGET_YEAR];
@@ -261,6 +283,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (Number.isFinite(y)) years = [y];
   }
   for (let i = 0; i < years.length; i++) {
-    await syncRada({ forceZip: forceZip && i === 0, targetYear: years[i] });
+    const r = await syncRada({ forceZip: forceZip && i === 0, targetYear: years[i], delayMs });
+    if (r.abortedDueToLimit) process.exit(2);
   }
 }

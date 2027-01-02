@@ -117,7 +117,7 @@ export function parseUnitDecree(rawText, meta) {
   for (const line of body) {
     if (ADMIN_CLAUSE_RE.test(line)) continue;
     const m =
-      /Відзначити\s+почесною\s+відзнакою\s+[«"„“']?За\s+мужність\s+та\s+відвагу[»"”']?\s+(.+)/i.exec(
+      /Відзначити\s+почесною\s+відзнакою\s+[«"„“']?\s*За\s+мужність\s+та\s+відвагу\s*[»"”']?\s+(.+)/i.exec(
         line
       );
     if (m) {

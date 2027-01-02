@@ -1313,7 +1313,7 @@ const FEM_UNIT_ADJ_REPLACEMENTS = [
 
 export function toNominativeUnitName(rawUnit) {
   if (!rawUnit) return '';
-  let s = normalizeTypo(rawUnit);
+  let s = normalizeTypo(rawUnit).replace(/^[«»"„“”'’\-–—\s]+/, '').trim();
 
   // Feminine accusative unit head ("... бригаду ...", "... ескадрилью ...", "... частину ...", "... комендатуру ...")
   const femHeadMatch = /(^|\s)(бригаду|ескадрилью|частину|комендатуру|групу|роту|дивізію)(?=\s|$)/iu.exec(s);
