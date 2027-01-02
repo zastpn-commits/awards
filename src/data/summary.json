@@ -27,7 +27,7 @@
   "rnboAsOfDate": "31.12.2026",
   "counts": {
     "personDecrees": 4004,
-    "personAwards": 279697,
+    "personAwards": 279851,
     "unitAwards": 210,
     "placeAwards": 14,
     "rnboMatchedAwards": 95,
@@ -36,147 +36,147 @@
   "yearStats": {
     "2006": {
       "personDecrees": 190,
-      "personAwards": 4256,
+      "personAwards": 4257,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 5
     },
     "2007": {
       "personDecrees": 234,
-      "personAwards": 5155,
+      "personAwards": 5156,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 10
     },
     "2008": {
       "personDecrees": 265,
-      "personAwards": 8394,
+      "personAwards": 8396,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 7
     },
     "2009": {
       "personDecrees": 287,
-      "personAwards": 25448,
+      "personAwards": 25450,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 14
     },
     "2010": {
       "personDecrees": 136,
-      "personAwards": 21567,
+      "personAwards": 21573,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 10
     },
     "2011": {
       "personDecrees": 113,
-      "personAwards": 15396,
+      "personAwards": 15404,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 11
     },
     "2012": {
       "personDecrees": 122,
-      "personAwards": 4793,
+      "personAwards": 4796,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 12
     },
     "2013": {
       "personDecrees": 113,
-      "personAwards": 3599,
+      "personAwards": 3598,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 11
     },
     "2014": {
       "personDecrees": 67,
-      "personAwards": 3924,
+      "personAwards": 3933,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 1
     },
     "2015": {
       "personDecrees": 127,
-      "personAwards": 6710,
+      "personAwards": 6723,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 2
     },
     "2016": {
       "personDecrees": 118,
-      "personAwards": 6590,
+      "personAwards": 6591,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 2
     },
     "2017": {
       "personDecrees": 102,
-      "personAwards": 4216,
+      "personAwards": 4218,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2018": {
       "personDecrees": 98,
-      "personAwards": 3556,
+      "personAwards": 3567,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 2
     },
     "2019": {
       "personDecrees": 92,
-      "personAwards": 3224,
+      "personAwards": 3225,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 1
     },
     "2020": {
       "personDecrees": 91,
-      "personAwards": 2469,
+      "personAwards": 2479,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2021": {
       "personDecrees": 104,
-      "personAwards": 3821,
+      "personAwards": 3857,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 4
     },
     "2022": {
       "personDecrees": 356,
-      "personAwards": 35949,
+      "personAwards": 35970,
       "unitAwards": 63,
       "placeAwards": 3,
       "rnboMatchedAwards": 2
     },
     "2023": {
       "personDecrees": 429,
-      "personAwards": 33104,
+      "personAwards": 33112,
       "unitAwards": 41,
       "placeAwards": 3,
       "rnboMatchedAwards": 0
     },
     "2024": {
       "personDecrees": 360,
-      "personAwards": 33703,
+      "personAwards": 33714,
       "unitAwards": 27,
       "placeAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2025": {
       "personDecrees": 388,
-      "personAwards": 36894,
+      "personAwards": 36900,
       "unitAwards": 45,
       "placeAwards": 2,
       "rnboMatchedAwards": 1
     },
     "2026": {
       "personDecrees": 212,
-      "personAwards": 16929,
+      "personAwards": 16932,
       "unitAwards": 34,
       "placeAwards": 6,
       "rnboMatchedAwards": 0
@@ -210,39 +210,43 @@
     "order": [
       {
         "name": "Орден «За мужність» III ступеня",
-        "count": 88072
+        "count": 87541
       },
       {
         "name": "Орден Богдана Хмельницького III ступеня",
-        "count": 10930
+        "count": 10533
       },
       {
         "name": "Орден «За заслуги» III ступеня",
-        "count": 9716
+        "count": 9624
       },
       {
         "name": "Орден «За мужність» II ступеня",
-        "count": 3889
-      },
-      {
-        "name": "Орден княгині Ольги III ступеня",
-        "count": 3757
+        "count": 3876
       },
       {
         "name": "Орден Данила Галицького",
         "count": 3755
       },
       {
+        "name": "Орден княгині Ольги III ступеня",
+        "count": 3690
+      },
+      {
         "name": "Орден «За заслуги» II ступеня",
-        "count": 1930
+        "count": 1896
       },
       {
         "name": "Орден Богдана Хмельницького II ступеня",
-        "count": 1893
+        "count": 1862
       },
       {
         "name": "Орден «За заслуги» I ступеня",
-        "count": 800
+        "count": 804
+      },
+      {
+        "name": "Орден «За мужність»",
+        "count": 656
       },
       {
         "name": "Орден «За мужність» I ступеня",
@@ -250,15 +254,19 @@
       },
       {
         "name": "Орден князя Ярослава Мудрого V ступеня",
-        "count": 597
+        "count": 598
       },
       {
-        "name": "Орден княгині Ольги II ступеня",
-        "count": 408
+        "name": "Орден Богдана Хмельницького",
+        "count": 470
       },
       {
         "name": "Орден Богдана Хмельницького I ступеня",
         "count": 406
+      },
+      {
+        "name": "Орден княгині Ольги II ступеня",
+        "count": 402
       },
       {
         "name": "Орден «За доблесну шахтарську працю» III ступеня",
@@ -266,7 +274,11 @@
       },
       {
         "name": "Орден князя Ярослава Мудрого IV ступеня",
-        "count": 173
+        "count": 176
+      },
+      {
+        "name": "Орден «За заслуги»",
+        "count": 161
       },
       {
         "name": "Орден княгині Ольги I ступеня",
@@ -274,43 +286,31 @@
       },
       {
         "name": "Орден князя Ярослава Мудрого III ступеня",
-        "count": 114
+        "count": 115
+      },
+      {
+        "name": "Орден княгині Ольги",
+        "count": 97
+      },
+      {
+        "name": "Орден Свободи",
+        "count": 89
       },
       {
         "name": "Орден князя Ярослава Мудрого II ступеня",
         "count": 84
       },
       {
-        "name": "Орден «За мужність»",
-        "count": 81
-      },
-      {
-        "name": "Орден Свободи",
-        "count": 81
-      },
-      {
         "name": "Орден князя Ярослава Мудрого I ступеня",
-        "count": 69
-      },
-      {
-        "name": "Орден «За заслуги»",
-        "count": 11
-      },
-      {
-        "name": "Орден",
-        "count": 8
-      },
-      {
-        "name": "Орден князя Ярослава Мудрого",
-        "count": 6
+        "count": 76
       },
       {
         "name": "Орден Героїв Небесної Сотні",
         "count": 4
       },
       {
-        "name": "Орден княгині Ольги",
-        "count": 1
+        "name": "Орден князя Ярослава Мудрого",
+        "count": 4
       }
     ],
     "medal": [
@@ -332,7 +332,11 @@
       },
       {
         "name": "Медаль «За бездоганну службу» III ступеня",
-        "count": 2041
+        "count": 1981
+      },
+      {
+        "name": "Медаль «За бездоганну службу»",
+        "count": 79
       },
       {
         "name": "Медаль «За бездоганну службу» II ступеня",
@@ -370,21 +374,17 @@
       },
       {
         "name": "Відзнака Президента України «Національна легенда України»",
-        "count": 34
+        "count": 45
       },
       {
         "name": "Відзнака «Іменна вогнепальна зброя»",
         "count": 15
-      },
-      {
-        "name": "Відзнака Президента України",
-        "count": 11
       }
     ],
     "title": [
       {
         "name": "Почесне звання «Мати-героїня»",
-        "count": 58362
+        "count": 58363
       },
       {
         "name": "Почесне звання «Заслужений лікар України»",

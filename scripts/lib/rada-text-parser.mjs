@@ -230,7 +230,14 @@ function isLikelyPersonStartLine(line, nextLine = '') {
 }
 
 function isQuotedAllCapsTitle(line) {
-  return /^[«"„“][А-ЯІЇЄҐ\s’'«»"\-–—,()]+[»"”]$/.test(line) && line.length >= 6;
+  return /^[«"„“][А-ЯІЇЄҐ\s’'«»"\-–—,()]+[»"”][.,;:]?$/.test(line) && line.length >= 6;
+}
+
+function isQuotedAwardSubtitle(line) {
+  return (
+    /^[«"„“][^»"”]{4,85}[»"”][.,;:]?$/.test(line) &&
+    !DASH_SEP_RE.test(line)
+  );
 }
 
 function parsePositionAndPosthumous(rawPos) {
@@ -410,21 +417,21 @@ export function parsePersonDecree(rawText, meta) {
       }
 
       // Foreign leader inline decree: "Нагородити орденом Свободи Бориса ДЖОНСОНА - Прем'єр-міністра..."
+      // Anchor after the award suffix so "Свободи" / "Галицького" is never swallowed as part of the given name.
       const foreignInlineMatch =
-        /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/.exec(
+        /^(.*?(?:ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+"))\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/i.exec(
           line
         );
       if (
         foreignInlineMatch &&
         !/^(?:УКРАЇНИ|ПРЕЗИДЕНТА|ЗБРОЙНИХ|НАЦІОНАЛЬНОЇ|ДЕРЖАВНОЇ|ГЕРОЙ|ОРДЕН|МЕДАЛ|ХРЕСТ|ЗАСЛУЖЕНИЙ|НАРОДНИЙ|МАТИ|США|НАН|ЗСУ|І|ІІ|ІІІ|IV|V)$/i.test(
-          foreignInlineMatch[2]
+          foreignInlineMatch[3]
         )
       ) {
-        const awardPart = line.slice(0, foreignInlineMatch.index);
-        currentAward = normalizeAwardLabel(awardPart);
-        const { position, posthumous } = parsePositionAndPosthumous(foreignInlineMatch[3] || '');
+        currentAward = normalizeAwardLabel(foreignInlineMatch[1]);
+        const { position, posthumous } = parsePositionAndPosthumous(foreignInlineMatch[4] || '');
         items.push({
-          n: `${foreignInlineMatch[2]} ${foreignInlineMatch[1]}`.trim(),
+          n: `${foreignInlineMatch[3]} ${foreignInlineMatch[2]}`.trim(),
           a: currentAward,
           c: categorizeAwardName(currentAward),
           p: position,
@@ -481,8 +488,8 @@ export function parsePersonDecree(rawText, meta) {
 
       // Pure award header line
       currentAward = normalizeAwardLabel(line);
-      // If next line is a quoted ALL-CAPS title (e.g. "«ЗАСЛУЖЕНИЙ ПРАЦІВНИК ...»"), merge it!
-      if (i + 1 < body.length && isQuotedAllCapsTitle(body[i + 1])) {
+      // If next line is a quoted title/distinction subtitle (ALL-CAPS like «ЗАСЛУЖЕНИЙ ...» or Title-Case like "Національна легенда України"), merge it!
+      if (i + 1 < body.length && (isQuotedAllCapsTitle(body[i + 1]) || isQuotedAwardSubtitle(body[i + 1]))) {
         const titlePart = cleanText(body[i + 1]);
         currentAward = `${currentAward} ${titlePart}`.trim();
         i += 2;
