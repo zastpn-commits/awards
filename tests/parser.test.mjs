@@ -6,6 +6,10 @@ import {
   parsePlaceDecree,
   parseUnitDecree,
 } from '../scripts/lib/rada-text-parser.mjs';
+import {
+  toNominativePersonName,
+  toNominativePosition,
+} from '../scripts/lib/uk-nominative.mjs';
 
 describe('Rada decree text parser', () => {
   it('parses 4-line tabular blocks (format of 124/2026)', () => {
@@ -231,6 +235,40 @@ describe('Rada decree text parser', () => {
 
     assert.equal(res.items[6].n, 'ДУМЕНКА Сергія Петровича (ЕПІФАНІЯ)');
     assert.equal(res.items[6].p, 'предстоятеля Православної церкви України');
+  });
+
+  it('parses monarchs with Roman numerals and protocol-title foreign decrees', () => {
+    const sample = `Указ
+Президента України
+Про нагородження
+За визначний особистий внесок постановляю:
+Нагородити орденом "За заслуги" I ступеня Його Королівську Величність АБДАЛЛУ II БІН АЛЬ-ХУСЕЙНА - Короля Йорданського Хашимітського Королівства.
+Нагородити орденом Свободи Його Величність Короля Швеції КАРЛА XVI ГУСТАВА.
+Нагородити орденом "За заслуги" I ступеня її Величність Королеву Швеції СІЛЬВІЮ.
+Нагородити орденом князя Ярослава Мудрого I ступеня Його Високоповажність пана Лєха КАЧИНСЬКОГО - Президента Республіки Польща.
+Нагородити орденом князя Ярослава Мудрого I ступеня Його Величність шейха Хамада бін Халіфу Аль Тані - Еміра Держави Катар.
+Президент України`;
+
+    const res = parsePersonDecree(sample, {
+      nreg: '698/2011',
+      nazva: 'Про нагородження',
+    });
+    assert.equal(res.items.length, 5);
+
+    assert.equal(toNominativePersonName(res.items[0].n), 'Абдалла II бін Аль-Хусейн');
+    assert.equal(toNominativePosition(res.items[0].p), 'король Йорданського Хашимітського Королівства');
+
+    assert.equal(toNominativePersonName(res.items[1].n), 'Карл XVI Густав');
+    assert.equal(toNominativePosition(res.items[1].p), 'король Швеції');
+
+    assert.equal(toNominativePersonName(res.items[2].n), 'Сільвія');
+    assert.equal(toNominativePosition(res.items[2].p), 'королева Швеції');
+
+    assert.equal(toNominativePersonName(res.items[3].n), 'Качинський Лєх');
+    assert.equal(toNominativePosition(res.items[3].p), 'президент Республіки Польща');
+
+    assert.equal(toNominativePersonName(res.items[4].n), 'Хамад бін Халіфа аль Тані');
+    assert.equal(toNominativePosition(res.items[4].p), 'емір Держави Катар');
   });
 
   it('categorizes award types accurately', () => {

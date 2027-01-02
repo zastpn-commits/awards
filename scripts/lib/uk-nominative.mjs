@@ -85,9 +85,21 @@ function capitalizeFirst(s) {
   return s[0].toUpperCase() + s.slice(1);
 }
 
+function isRomanNumeralToken(token) {
+  if (!token) return false;
+  const up = token.toUpperCase();
+  if (/^(?:X{0,2}(?:IX|IV|V?I{0,3}))$/.test(up) && up.length > 0) return true;
+  if (/^(?:[І]{2,3}|[І]V|V[І]{1,3}|[Х]V?[І]{0,3})$/.test(up)) return true;
+  return false;
+}
+
+function normalizeRomanToken(token) {
+  return token.toUpperCase().replace(/І/g, 'I').replace(/Х/g, 'X');
+}
+
 function titleCaseToken(token) {
   if (!token) return '';
-  if (/^[IVX]{1,4}$/i.test(token)) return token.toUpperCase();
+  if (isRomanNumeralToken(token)) return normalizeRomanToken(token);
   // Preserve lowercase particles if explicitly handled outside, otherwise capitalize hyphenated parts
   return token
     .split('-')
@@ -277,6 +289,8 @@ const FOREIGN_PARTICLES = new Set([
   'абу',
   'ібн',
   'бен',
+  'бін',
+  'бінт',
   'огли',
   'кизи',
   'гизи',
@@ -1035,7 +1049,13 @@ export function toNominativePersonName(rawName) {
 
   const tokens = s.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return '';
-  if (tokens.length === 1) return titleCaseToken(tokens[0]) + parenSuffix;
+  if (tokens.length === 1) {
+    const l = tokens[0].toLowerCase();
+    if (FEMALE_GIVEN_MAP[l]) return FEMALE_GIVEN_MAP[l] + parenSuffix;
+    if (MALE_GIVEN_MAP[l]) return MALE_GIVEN_MAP[l] + parenSuffix;
+    if (l.endsWith('ію') && l.length >= 5) return titleCaseToken(l.slice(0, -1) + 'я') + parenSuffix;
+    return titleCaseToken(tokens[0]) + parenSuffix;
+  }
 
   const info = inferGenderAndCaseFromTokens(tokens);
 
@@ -1078,7 +1098,12 @@ export function toNominativePersonName(rawName) {
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    if (i === patIdx) {
+    const lower = tok.toLowerCase();
+    if (isRomanNumeralToken(tok)) {
+      out.push(normalizeRomanToken(tok));
+    } else if (i > 0 && (lower === 'бін' || lower === 'бінт')) {
+      out.push(lower);
+    } else if (i === patIdx) {
       out.push(convertPatronymic(tok));
     } else if (i < surnameEnd) {
       const converted = convertSurnameToken(tok, info.gender, info.gramCase);
@@ -1195,6 +1220,16 @@ const POSITION_PREFIX_RULES = [
   [/^спортсмен(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'спортсмен'],
   [/^спортсмен(?:ку|ці)(?=[\s,.;:]|$)/iu, 'спортсменка'],
   [/^предстоятел(?:я|ю|еві)(?=[\s,.;:]|$)/iu, 'предстоятель'],
+  [/^вселенськ(?:ого|ому)\s+патріарх(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'Вселенський Патріарх'],
+  [/^католикос(?:а|у)-патріарх(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'Католикос-Патріарх'],
+  [/^патріарх(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'Патріарх'],
+  [/^архієпископ(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'архієпископ'],
+  [/^корол(?:я|ю|еві)(?=[\s,.;:]|$)/iu, 'король'],
+  [/^королев(?:у|і)(?=[\s,.;:]|$)/iu, 'королева'],
+  [/^кронпринц(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'кронпринц'],
+  [/^спадкоємн(?:ого|ому)\s+принц(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'спадкоємний принц'],
+  [/^султан(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'султан'],
+  [/^емір(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'емір'],
   [/^президент(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'президент'],
   [/^волонтер(?:а|у|ові)(?=[\s,.;:]|$)/iu, 'волонтер'],
   [/^волонтер(?:ку|ці)(?=[\s,.;:]|$)/iu, 'волонтерка'],

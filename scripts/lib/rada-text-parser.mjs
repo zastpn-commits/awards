@@ -205,6 +205,50 @@ export function parsePlaceDecree(rawText, meta) {
   };
 }
 
+const PROTOCOL_PREFIX_RE =
+  /^(?:Його|Її)\s+(?:Королівськ(?:у|ої)\s+)?(?:Величність|Високоповажність|Високість|Святість|Блаженство)\s+/i;
+
+const HONORIFIC_TITLE_RE =
+  /^(?:пана|пані|принца|принцесу|султана|шейха|еміра)\s+/i;
+
+const ROYAL_ROLE_PREFIX_RE =
+  /^([Кк]ороля|[Кк]оролеву)\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+/;
+
+const AWARD_INLINE_SUFFIX_RE =
+  /^(.*?(?:(?:I{1,3}|IV|V|[І]{1,3}|[І]V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|\d{4}\s+року|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:I{1,3}|IV|V|[І]{1,3}|[І]V)\s+ступеня)?))\s+(.+)$/i;
+
+function isAllCapsOrRomanToken(tok) {
+  if (!tok) return false;
+  if (/^(?:X{0,2}(?:IX|IV|V?I{0,3})|[ІХ]{1,4})$/.test(tok)) return true;
+  const letters = tok.replace(/[^А-ЯІЇЄҐа-яіїєґ]/g, '');
+  return letters.length >= 1 && letters === letters.toUpperCase();
+}
+
+function normalizeForeignNameOrder(rawName) {
+  const cleaned = stripTrailingPunct(rawName);
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) return cleaned;
+
+  // Keep original order if ALL tokens are ALL-CAPS/Roman (monarchs & Eastern names:
+  // "КАРЛА XVI ГУСТАВА", "АБДАЛЛУ II БІН АЛЬ-ХУСЕЙНА", "ХУ ЦЗІНЬТАО", "ДІМІТРІСА ХРІСТОФІАСА")
+  if (tokens.every(isAllCapsOrRomanToken)) {
+    return cleaned;
+  }
+
+  // If ends with 1–2 ALL-CAPS surname tokens preceded by Title-Case given names
+  // (e.g. "Лєха КАЧИНСЬКОГО", "Едварда ФЕНЕХА АДАМІ", "Луіса Інасіо Лулу да СІЛВУ"),
+  // move [particle] + SURNAME to front for consistent alphabetical sorting.
+  const m =
+    /^(.+?)\s+((?:(?:да|де|ді|ван|фон|дос|дела|ла|ле)\s+)?[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)$/.exec(
+      cleaned
+    );
+  if (m && !isAllCapsOrRomanToken(m[1].split(/\s+/)[0])) {
+    return `${m[2]} ${m[1]}`.trim();
+  }
+
+  return cleaned;
+}
+
 function isAwardHeaderLine(line) {
   return /^(?:\d+\.\s*)?(?:Нагородити(?:\s+|(?=орденом|медаллю|відзнакою))|Присвоїти\s+|Присудити\s+)/i.test(line);
 }
@@ -383,6 +427,56 @@ export function parsePersonDecree(rawText, meta) {
     // Check if this is an award header line
     if (isAwardHeaderLine(line)) {
       subGrounds = '';
+
+      // Protocol / royal / diplomatic inline decree:
+      // e.g. "Нагородити орденом ... Його Королівську Величність АБДАЛЛУ II БІН АЛЬ-ХУСЕЙНА - Короля ..."
+      // or "Нагородити орденом Свободи Його Величність Короля Швеції КАРЛА XVI ГУСТАВА."
+      // or "Нагородити орденом ... пана АВАНА ХАДЖІ МОХД ЮСОФА - Міністра ..."
+      const protoLineMatch = AWARD_INLINE_SUFFIX_RE.exec(line);
+      if (
+        protoLineMatch &&
+        (PROTOCOL_PREFIX_RE.test(protoLineMatch[2]) || HONORIFIC_TITLE_RE.test(protoLineMatch[2]))
+      ) {
+        currentAward = normalizeAwardLabel(protoLineMatch[1]);
+        let rest = protoLineMatch[2].trim();
+        let prefixRole = '';
+
+        // Strip protocol address ("Його Королівську Величність", "Її Високоповажність", etc.)
+        rest = rest.replace(PROTOCOL_PREFIX_RE, '').trim();
+        // Capture royal role before name if present ("Короля Швеції", "Королеву Швеції")
+        const royalRoleM = ROYAL_ROLE_PREFIX_RE.exec(rest);
+        if (royalRoleM) {
+          prefixRole = `${royalRoleM[1]} ${royalRoleM[2]}`.trim();
+          rest = rest.slice(royalRoleM[0].length).trim();
+        }
+        // Strip honorific title ("пана", "Принца", "Султана", "шейха", etc.)
+        rest = rest.replace(HONORIFIC_TITLE_RE, '').trim();
+
+        const dashIdx = rest.search(/\s+[\u2014\u2013\-]\s+/);
+        let namePart = rest;
+        let posPart = prefixRole;
+        if (dashIdx > 0) {
+          namePart = rest.slice(0, dashIdx).trim();
+          posPart = rest.slice(dashIdx).replace(/^\s*[\u2014\u2013\-]\s+/, '').trim();
+        }
+
+        const normalizedName = normalizeForeignNameOrder(namePart);
+        const { position, posthumous } = parsePositionAndPosthumous(posPart || '');
+        if (normalizedName) {
+          items.push({
+            n: normalizedName,
+            a: currentAward,
+            c: categorizeAwardName(currentAward),
+            p: position,
+            g: subGrounds || undefined,
+            d: meta.nreg,
+            pm: posthumous ? 1 : undefined,
+          });
+          i++;
+          continue;
+        }
+      }
+
       // Does this line ALSO contain an inline recipient?
       // e.g. "Присвоїти звання Герой України з удостоєнням ордена \"Золота Зірка\" СИДОРОВУ Максиму Ігоровичу — капітану поліції (посмертно)."
       // or "1. Присудити Державну премію ... творчому колективу – режисерці ЖУРБІ Ользі ..."
@@ -454,10 +548,11 @@ export function parsePersonDecree(rawText, meta) {
         const rawPersonSegment = cleanText(titleCaseInlineMatch[2]);
         const afterDash = titleCaseInlineMatch[3];
 
-        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical name (e.g. "ФЕОДОРА II", "ТИХОНА")
+        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical/monarch name (e.g. "ФЕОДОРА II", "КАРЛА XVI ГУСТАВА")
         const ecclM =
-          /([А-ЯІЇЄҐ]{3,}(?:\s+[IVX]{1,4})?\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
-          /([А-ЯІЇЄҐ]{3,}(?:\s+[IVX]{1,4})?)$/.exec(rawPersonSegment);
+          /([А-ЯІЇЄҐ]{3,}(?:\s+(?:X{0,2}(?:IX|IV|V?I{0,3})|[ІХ]{1,4}))?\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
+          /([А-ЯІЇЄҐ]{3,}(?:\s+(?:X{0,2}(?:IX|IV|V?I{0,3})|[ІХ]{1,4}))(?:\s+[А-ЯІЇЄҐ'’ʼ\-]{2,})*)$/.exec(rawPersonSegment) ||
+          /([А-ЯІЇЄҐ]{3,})$/.exec(rawPersonSegment);
         const nameTailM =
           ecclM ||
           /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})$/.exec(rawPersonSegment);
