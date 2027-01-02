@@ -419,7 +419,7 @@ export function parsePersonDecree(rawText, meta) {
       // Foreign leader inline decree: "Нагородити орденом Свободи Бориса ДЖОНСОНА - Прем'єр-міністра..."
       // Anchor after the award suffix so "Свободи" / "Галицького" is never swallowed as part of the given name.
       const foreignInlineMatch =
-        /^(.*?(?:ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+"))\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/i.exec(
+        /^(.*?(?:(?:I{1,3}|IV|V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:I{1,3}|IV|V)\s+ступеня)?))\s+([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+)?)\s+([А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,}(?:\s+[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’ʼ\-]{2,})?)(.*)$/i.exec(
           line
         );
       if (
@@ -446,7 +446,7 @@ export function parsePersonDecree(rawText, meta) {
       // Single-person inline decree with Title-Case name (e.g. 388/2018, 407/2017, 463/2021)
       // or single ALL-CAPS ecclesiastical name with parenthetical surname (e.g. 1/2019 "ВАРФОЛОМІЯ (АРХОНДОНІСА)")
       const titleCaseInlineMatch =
-        /^(.*?(?:ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+"|\d{4}\s+року))\s+(.+?)\s+[\u2014\u2013\-]\s+(.+)$/i.exec(
+        /^(.*?(?:(?:I{1,3}|IV|V)\s+ступеня|Свободи|Галицького|Україні|Вітчизни|життя|звитягу|\d{4}\s+року|(?:заслуги|Ольги|Мудрого|Хмельницького|«[^»]+»|"[^"]+")(?:\s+(?:I{1,3}|IV|V)\s+ступеня)?))\s+(.+?)\s+[\u2014\u2013\-]\s+(.+)$/i.exec(
           line
         );
       if (titleCaseInlineMatch) {
@@ -454,10 +454,10 @@ export function parsePersonDecree(rawText, meta) {
         const rawPersonSegment = cleanText(titleCaseInlineMatch[2]);
         const afterDash = titleCaseInlineMatch[3];
 
-        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical name (e.g. "ТИХОНА" in 407/2013)
+        // Extract trailing 2-3 capitalized words, "NAME (SURNAME)", or single ALL-CAPS ecclesiastical name (e.g. "ФЕОДОРА II", "ТИХОНА")
         const ecclM =
-          /([А-ЯІЇЄҐ]{3,}\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
-          /^([А-ЯІЇЄҐ]{3,})$/.exec(rawPersonSegment);
+          /([А-ЯІЇЄҐ]{3,}(?:\s+[IVX]{1,4})?\s*\([А-ЯІЇЄҐ'’ʼ\-]{2,}\))$/.exec(rawPersonSegment) ||
+          /([А-ЯІЇЄҐ]{3,}(?:\s+[IVX]{1,4})?)$/.exec(rawPersonSegment);
         const nameTailM =
           ecclM ||
           /([А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’ʼ\-]+){1,2})$/.exec(rawPersonSegment);

@@ -27,7 +27,7 @@
   "rnboAsOfDate": "31.12.2026",
   "counts": {
     "personDecrees": 4004,
-    "personAwards": 279851,
+    "personAwards": 279868,
     "unitAwards": 210,
     "placeAwards": 14,
     "rnboMatchedAwards": 95,
@@ -36,7 +36,7 @@
   "yearStats": {
     "2006": {
       "personDecrees": 190,
-      "personAwards": 4257,
+      "personAwards": 4258,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 5
@@ -50,7 +50,7 @@
     },
     "2008": {
       "personDecrees": 265,
-      "personAwards": 8396,
+      "personAwards": 8397,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 7
@@ -85,7 +85,7 @@
     },
     "2013": {
       "personDecrees": 113,
-      "personAwards": 3598,
+      "personAwards": 3613,
       "unitAwards": 0,
       "placeAwards": 0,
       "rnboMatchedAwards": 11
@@ -269,11 +269,11 @@
         "count": 402
       },
       {
-        "name": "Орден «За доблесну шахтарську працю» III ступеня",
-        "count": 176
+        "name": "Орден князя Ярослава Мудрого IV ступеня",
+        "count": 177
       },
       {
-        "name": "Орден князя Ярослава Мудрого IV ступеня",
+        "name": "Орден «За доблесну шахтарську працю» III ступеня",
         "count": 176
       },
       {
@@ -286,7 +286,7 @@
       },
       {
         "name": "Орден князя Ярослава Мудрого III ступеня",
-        "count": 115
+        "count": 116
       },
       {
         "name": "Орден княгині Ольги",
@@ -294,6 +294,10 @@
       },
       {
         "name": "Орден Свободи",
+        "count": 90
+      },
+      {
+        "name": "Орден князя Ярослава Мудрого I ступеня",
         "count": 89
       },
       {
@@ -301,15 +305,11 @@
         "count": 84
       },
       {
-        "name": "Орден князя Ярослава Мудрого I ступеня",
-        "count": 76
+        "name": "Орден князя Ярослава Мудрого",
+        "count": 5
       },
       {
         "name": "Орден Героїв Небесної Сотні",
-        "count": 4
-      },
-      {
-        "name": "Орден князя Ярослава Мудрого",
         "count": 4
       }
     ],

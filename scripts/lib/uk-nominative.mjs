@@ -87,6 +87,7 @@ function capitalizeFirst(s) {
 
 function titleCaseToken(token) {
   if (!token) return '';
+  if (/^[IVX]{1,4}$/i.test(token)) return token.toUpperCase();
   // Preserve lowercase particles if explicitly handled outside, otherwise capitalize hyphenated parts
   return token
     .split('-')
