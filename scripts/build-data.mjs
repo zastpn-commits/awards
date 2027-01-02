@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { safeNregFilename } from './fetch-rada.mjs';
+import { classifyDecree, extractGroupAwardName } from './lib/rada-classifier.mjs';
 import {
   categorizeAwardName,
   parsePersonDecree,
@@ -198,6 +199,7 @@ export function buildAllData({ years = null } = {}) {
 
   const allUnits = [];
   const allPlaces = [];
+  const allGroups = [];
   const missingTexts = [];
   const zeroExtracted = [];
   const catAwardCounts = {};
@@ -216,13 +218,30 @@ export function buildAllData({ years = null } = {}) {
     const personItems = [];
     let yrUnits = 0;
     let yrPlaces = 0;
+    let yrGroups = 0;
     let yrRnbo = 0;
 
     for (const doc of catalog.items) {
+      const effectiveCategory = classifyDecree(doc);
+
+      if (effectiveCategory === 'award_group') {
+        const awardName = normalizeTypo(extractGroupAwardName(doc.nazva));
+        const titleNorm = normalizeTypo(doc.nazva);
+        allGroups.push({
+          title: titleNorm,
+          awardName,
+          decreeNumber: doc.nreg,
+          decreeDate: doc.date || '',
+          decreeUrl: doc.url || `https://zakon.rada.gov.ua/laws/show/${doc.nreg}`,
+        });
+        yrGroups++;
+        continue;
+      }
+
       if (
-        doc.category !== 'award_person' &&
-        doc.category !== 'award_unit' &&
-        doc.category !== 'award_place'
+        effectiveCategory !== 'award_person' &&
+        effectiveCategory !== 'award_unit' &&
+        effectiveCategory !== 'award_place'
       ) {
         continue;
       }
@@ -232,7 +251,7 @@ export function buildAllData({ years = null } = {}) {
         missingTexts.push({
           year: yr,
           nreg: doc.nreg,
-          category: doc.category,
+          category: effectiveCategory,
           npix: doc.npix,
           nazva: doc.nazva,
         });
@@ -241,7 +260,7 @@ export function buildAllData({ years = null } = {}) {
 
       const rawText = readFileSync(txtPath, 'utf8');
 
-      if (doc.category === 'award_person') {
+      if (effectiveCategory === 'award_person') {
         const { grounds, items } = parsePersonDecree(rawText, doc);
         decreesMap[doc.nreg] = {
           dt: doc.date,
@@ -285,10 +304,10 @@ export function buildAllData({ years = null } = {}) {
 
           personItems.push(normalized);
         }
-      } else if (doc.category === 'award_unit') {
+      } else if (effectiveCategory === 'award_unit') {
         const units = parseUnitDecree(rawText, doc);
         if (units.length === 0) {
-          zeroExtracted.push({ year: yr, nreg: doc.nreg, category: doc.category, nazva: doc.nazva });
+          zeroExtracted.push({ year: yr, nreg: doc.nreg, category: effectiveCategory, nazva: doc.nazva });
         }
         for (const u of units) {
           allUnits.push({
@@ -298,7 +317,7 @@ export function buildAllData({ years = null } = {}) {
           });
           yrUnits++;
         }
-      } else if (doc.category === 'award_place') {
+      } else if (effectiveCategory === 'award_place') {
         const place = parsePlaceDecree(rawText, doc);
         allPlaces.push({
           ...place,
@@ -317,6 +336,7 @@ export function buildAllData({ years = null } = {}) {
       personAwards: personItems.length,
       unitAwards: yrUnits,
       placeAwards: yrPlaces,
+      groupAwards: yrGroups,
       rnboMatchedAwards: yrRnbo,
     };
 
@@ -338,6 +358,7 @@ export function buildAllData({ years = null } = {}) {
 
   allUnits.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
   allPlaces.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
+  allGroups.sort((a, b) => (b.decreeDate || '').localeCompare(a.decreeDate || ''));
 
   const awardCatalog = {};
   for (const [cat, map] of Object.entries(catAwardCounts)) {
@@ -356,6 +377,7 @@ export function buildAllData({ years = null } = {}) {
       personAwards: totalPersonAwards,
       unitAwards: allUnits.length,
       placeAwards: allPlaces.length,
+      groupAwards: allGroups.length,
       rnboMatchedAwards: rnboMatchedAwardsCount,
       noTextCardsAllYears: noTextCards.count || 0,
     },
@@ -363,6 +385,7 @@ export function buildAllData({ years = null } = {}) {
     awardCatalog,
     units: allUnits,
     places: allPlaces,
+    groups: allGroups,
   };
 
   writeFileSync(join(srcDataDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf8');
@@ -376,6 +399,7 @@ export function buildAllData({ years = null } = {}) {
       personAwards: totalPersonAwards,
       unitAwards: allUnits.length,
       placeAwards: allPlaces.length,
+      groupAwards: allGroups.length,
       rnboMatchedAwards: rnboMatchedAwardsCount,
       uniqueAwardNames: Object.values(awardCatalog).reduce((s, arr) => s + arr.length, 0),
       noTextCardsAllYears: noTextCards.count || 0,

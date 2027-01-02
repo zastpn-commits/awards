@@ -21,6 +21,7 @@ const CATEGORY_ORDER = [
   'prize',
   'unit_honor',
   'place_honor',
+  'group_honor',
 ];
 
 const CATEGORY_LABELS = {
@@ -32,6 +33,7 @@ const CATEGORY_LABELS = {
   prize: 'Державні премії',
   unit_honor: 'Відзнака «За мужність та відвагу»',
   place_honor: 'Почесні відзнаки міст і громад',
+  group_honor: 'Непоіменні нагородження',
 };
 
 const DEGREE_ORDER = ['I', 'II', 'III', 'IV', 'V'];
@@ -100,7 +102,7 @@ function parseListParam(params, key) {
   );
 }
 
-export function initRegistryApp({ base, units = [], places = [], years = [2026] }) {
+export function initRegistryApp({ base, units = [], places = [], groups = [], years = [2026] }) {
   // Collapse sidebar drawer by default on narrow screens
   const filtersDrawer = document.getElementById('filters-drawer');
   if (filtersDrawer && window.matchMedia('(max-width: 900px)').matches) {
@@ -137,7 +139,7 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
 
   const state = {
     query: initialParams.get('q') || '',
-    entity: ['all', 'person', 'unit', 'place'].includes(paramEntity) ? paramEntity : 'all',
+    entity: ['all', 'person', 'unit', 'place', 'group'].includes(paramEntity) ? paramEntity : 'all',
     categories: parseListParam(initialParams, 'cat'),
     awards: parseListParam(initialParams, 'award'),
     degree: DEGREE_ORDER.includes(paramDeg) ? paramDeg : 'all',
@@ -782,6 +784,32 @@ export function initRegistryApp({ base, units = [], places = [], years = [2026] 
           year: extractYear(p.decreeDate, p.decreeNumber),
           position: '',
           grounds: p.grounds || '',
+          posthumous: false,
+          dep: null,
+          tokens,
+          stems: tokens.map(stemUkToken),
+        });
+      }
+
+      // 4. Groups of people (non-named mass award decrees from summary.json)
+      for (const g of groups || []) {
+        if (g.decreeNumber && !decreeMeta.has(g.decreeNumber)) {
+          decreeMeta.set(g.decreeNumber, g.decreeDate || '');
+        }
+        const searchStr = `${g.title || ''} ${g.awardName || ''} ${g.decreeNumber || ''}`;
+        const tokens = tokenizeForSearch(searchStr);
+        records.push({
+          entity: 'group',
+          name: g.title || g.awardName || '',
+          category: 'group_honor',
+          award: g.awardName || 'Непоіменне нагородження',
+          awardBase: g.awardName || 'Непоіменне нагородження',
+          degree: '',
+          decree: g.decreeNumber || '',
+          decreeDate: g.decreeDate || '',
+          year: extractYear(g.decreeDate, g.decreeNumber),
+          position: 'Непоіменне нагородження визначених указом категорій громадян',
+          grounds: '',
           posthumous: false,
           dep: null,
           tokens,

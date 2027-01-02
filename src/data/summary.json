@@ -26,10 +26,11 @@
   "updatedAt": "02.01.2027",
   "rnboAsOfDate": "31.12.2026",
   "counts": {
-    "personDecrees": 4004,
+    "personDecrees": 4003,
     "personAwards": 279868,
     "unitAwards": 210,
     "placeAwards": 14,
+    "groupAwards": 8,
     "rnboMatchedAwards": 95,
     "noTextCardsAllYears": 258
   },
@@ -39,6 +40,7 @@
       "personAwards": 4258,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 5
     },
     "2007": {
@@ -46,6 +48,7 @@
       "personAwards": 5156,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 10
     },
     "2008": {
@@ -53,13 +56,15 @@
       "personAwards": 8397,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 7
     },
     "2009": {
-      "personDecrees": 287,
+      "personDecrees": 286,
       "personAwards": 25450,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 1,
       "rnboMatchedAwards": 14
     },
     "2010": {
@@ -67,6 +72,7 @@
       "personAwards": 21573,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 10
     },
     "2011": {
@@ -74,6 +80,7 @@
       "personAwards": 15404,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 11
     },
     "2012": {
@@ -81,6 +88,7 @@
       "personAwards": 4796,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 12
     },
     "2013": {
@@ -88,6 +96,7 @@
       "personAwards": 3613,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 11
     },
     "2014": {
@@ -95,6 +104,7 @@
       "personAwards": 3933,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 2,
       "rnboMatchedAwards": 1
     },
     "2015": {
@@ -102,6 +112,7 @@
       "personAwards": 6723,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 1,
       "rnboMatchedAwards": 2
     },
     "2016": {
@@ -109,6 +120,7 @@
       "personAwards": 6591,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 2,
       "rnboMatchedAwards": 2
     },
     "2017": {
@@ -116,6 +128,7 @@
       "personAwards": 4218,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2018": {
@@ -123,6 +136,7 @@
       "personAwards": 3567,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 2
     },
     "2019": {
@@ -130,6 +144,7 @@
       "personAwards": 3225,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 1
     },
     "2020": {
@@ -137,6 +152,7 @@
       "personAwards": 2479,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2021": {
@@ -144,6 +160,7 @@
       "personAwards": 3857,
       "unitAwards": 0,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 4
     },
     "2022": {
@@ -151,6 +168,7 @@
       "personAwards": 35970,
       "unitAwards": 63,
       "placeAwards": 3,
+      "groupAwards": 1,
       "rnboMatchedAwards": 2
     },
     "2023": {
@@ -158,6 +176,7 @@
       "personAwards": 33112,
       "unitAwards": 41,
       "placeAwards": 3,
+      "groupAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2024": {
@@ -165,6 +184,7 @@
       "personAwards": 33714,
       "unitAwards": 27,
       "placeAwards": 0,
+      "groupAwards": 0,
       "rnboMatchedAwards": 0
     },
     "2025": {
@@ -172,6 +192,7 @@
       "personAwards": 36900,
       "unitAwards": 45,
       "placeAwards": 2,
+      "groupAwards": 0,
       "rnboMatchedAwards": 1
     },
     "2026": {
@@ -179,6 +200,7 @@
       "personAwards": 16932,
       "unitAwards": 34,
       "placeAwards": 6,
+      "groupAwards": 1,
       "rnboMatchedAwards": 0
     }
   },
@@ -2146,6 +2168,64 @@
       "decreeDate": "2022-03-24",
       "decreeUrl": "https://zakon.rada.gov.ua/laws/show/164/2022",
       "grounds": "З метою відзначення подвигу, масового героїзму та стійкості громадян, виявлених у захисті своїх міст під час відсічі збройній агресії Російської Федерації проти України"
+    }
+  ],
+  "groups": [
+    {
+      "title": "Про відзнаку Президента України «За участь у ліквідації наслідків аварії на Чорнобильській АЕС»",
+      "awardName": "Відзнака Президента України «За участь у ліквідації наслідків аварії на Чорнобильській АЕС»",
+      "decreeNumber": "323/2026",
+      "decreeDate": "2026-04-20",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/323/2026"
+    },
+    {
+      "title": "Про відзнаку Президента України «За оборону України»",
+      "awardName": "Відзнака Президента України «За оборону України»",
+      "decreeNumber": "559/2022",
+      "decreeDate": "2022-08-05",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/559/2022"
+    },
+    {
+      "title": "Про відзнаку Президента України «За гуманітарну участь в антитерористичній операції»",
+      "awardName": "Відзнака Президента України «За гуманітарну участь в антитерористичній операції»",
+      "decreeNumber": "54/2016",
+      "decreeDate": "2016-02-17",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/54/2016"
+    },
+    {
+      "title": "Про відзнаку Президента України «За участь в антитерористичній операції»",
+      "awardName": "Відзнака Президента України «За участь в антитерористичній операції»",
+      "decreeNumber": "53/2016",
+      "decreeDate": "2016-02-17",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/53/2016"
+    },
+    {
+      "title": "Про встановлення відзнаки Президента України - ювілейної медалі «70 років Перемоги над нацизмом»",
+      "awardName": "Відзнака Президента України — ювілейна медаль «70 років Перемоги над нацизмом»",
+      "decreeNumber": "249/2015",
+      "decreeDate": "2015-04-29",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/249/2015"
+    },
+    {
+      "title": "Про встановлення відзнаки Президента України - медалі «70 років визволення України від фашистських загарбників»",
+      "awardName": "Відзнака Президента України — медаль «70 років визволення України від фашистських загарбників»",
+      "decreeNumber": "829/2014",
+      "decreeDate": "2014-10-28",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/829/2014"
+    },
+    {
+      "title": "Про встановлення відзнаки Президента України - пам’ятної медалі «25 років виведення військ з Афганістану»",
+      "awardName": "Відзнака Президента України — пам’ятна медаль «25 років виведення військ з Афганістану»",
+      "decreeNumber": "79/2014",
+      "decreeDate": "2014-02-14",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/79/2014"
+    },
+    {
+      "title": "Про нагородження ювілейною медаллю «65 лет Победы в Великой Отечественной войне 1941-1945 гг.»",
+      "awardName": "Ювілейна медаль «65 лет Победы в Великой Отечественной войне 1941-1945 гг.»",
+      "decreeNumber": "190/2009",
+      "decreeDate": "2009-03-26",
+      "decreeUrl": "https://zakon.rada.gov.ua/laws/show/190/2009"
     }
   ]
 }

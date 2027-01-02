@@ -157,6 +157,34 @@ describe('Rada doc.txt classifier (real 2026 edge cases)', () => {
     );
     assert.equal(classifyDecree(doc3), 'normative_or_other');
   });
+
+  it('classifies non-named mass award decrees as award_group', () => {
+    const g1 = parseDocLine(
+      '200\t190/2009\tПро нагородження ювілейною медаллю "65 лет Победы в Великой Отечественной войне 1941-1945 гг."\t5\t3\t4:20090326:190/2009\t530\t0\t20090326'
+    );
+    assert.equal(classifyDecree(g1), 'award_group');
+
+    const g2 = parseDocLine(
+      '201\t249/2015\tПро встановлення відзнаки Президента України - ювілейної медалі «70 років Перемоги над нацизмом»\t5\t3|11\t4:20150429:249/2015\t530\t0\t20150429'
+    );
+    assert.equal(classifyDecree(g2), 'award_group');
+
+    const g3 = parseDocLine(
+      '202\t559/2022\tПро відзнаку Президента України "За оборону України"\t5\t3|11\t4:20220805:559/2022\t530\t0\t20220805'
+    );
+    assert.equal(classifyDecree(g3), 'award_group');
+
+    const g4 = parseDocLine(
+      '203\t323/2026\tПро відзнаку Президента України "За участь у ліквідації наслідків аварії на Чорнобильській АЕС"\t5\t3|11\t4:20260426:323/2026\t530\t0\t20260426'
+    );
+    assert.equal(classifyDecree(g4), 'award_group');
+
+    // Named-decree jubilee medals & drawing/blank attachments stay normative_or_other
+    const n1 = parseDocLine(
+      '204\t615/2011\tПро встановлення відзнаки Президента України - ювілейної медалі "20 років незалежності України"\t5\t3|11\t4:20110530:615/2011\t530\t0\t20110530'
+    );
+    assert.equal(classifyDecree(n1), 'normative_or_other');
+  });
 });
 
 describe('Ukrainian name search & normalization', () => {

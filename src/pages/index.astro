@@ -7,6 +7,7 @@ const base = import.meta.env.BASE_URL.endsWith('/')
   : `${import.meta.env.BASE_URL}/`;
 
 const { counts, units, places, updatedAt, rnboAsOfDate } = summary;
+const groups = Array.isArray((summary as any).groups) ? (summary as any).groups : [];
 const years = Array.isArray((summary as any).years) && (summary as any).years.length > 0
   ? [...(summary as any).years].sort((a: number, b: number) => b - a)
   : [summary.year || 2026];
@@ -15,10 +16,12 @@ const maxYear = Math.max(...years);
 const yearsLabel = minYear === maxYear ? `${maxYear}` : `${minYear}–${maxYear}`;
 const yearsBadgeText = minYear === maxYear ? `Дані за ${maxYear} рік` : `Дані за ${minYear}–${maxYear} роки`;
 const fmt = new Intl.NumberFormat('uk-UA');
-const totalRecords = counts.personAwards + counts.unitAwards + counts.placeAwards;
+const groupCount = (counts as any).groupAwards ?? groups.length;
+const totalRecords = counts.personAwards + counts.unitAwards + counts.placeAwards + groupCount;
 const unitDecreeCount = new Set(units.map((u) => u.decreeNumber)).size;
 const placeDecreeCount = new Set(places.map((p) => p.decreeNumber)).size;
-const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
+const groupDecreeCount = new Set(groups.map((g: any) => g.decreeNumber)).size;
+const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount + groupDecreeCount;
 ---
 
 <Layout updatedAt={updatedAt}>
@@ -113,6 +116,15 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
                   >
                     <span>Міста та громади</span>
                     <span class="entity-count mono">{fmt.format(counts.placeAwards)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="entity-btn"
+                    data-entity="group"
+                    aria-pressed="false"
+                  >
+                    <span>Групи людей</span>
+                    <span class="entity-count mono">{fmt.format(groupCount)}</span>
                   </button>
                 </div>
               </div>
@@ -265,7 +277,8 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
             Перша публічна бета-версія відкритого реєстру державних нагород України. Вона об’єднує
             опубліковані нагородні укази Президента України за {yearsLabel} {minYear === maxYear ? 'рік' : 'роки'}: нагородження громадян
             (ордени, медалі, звання Герой України, почесні звання, відзнаки Президента, державні
-            премії), а також почесні відзнаки для військових частин, міст і громад.
+            премії), почесні відзнаки для військових частин, міст і громад, а також непоіменні
+            укази про масові нагородження груп людей.
           </p>
           <p>
             Усі записи приведено до називного відмінка та впорядковано за алфавітом. Якщо ПІБ
@@ -320,10 +333,11 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
   </section>
 </Layout>
 
-<script define:vars={{ base, units, places, years }} is:inline>
+<script define:vars={{ base, units, places, groups, years }} is:inline>
   window.__AWARDS_BASE__ = base;
   window.__AWARDS_UNITS__ = units;
   window.__AWARDS_PLACES__ = places;
+  window.__AWARDS_GROUPS__ = groups;
   window.__AWARDS_YEARS__ = years;
 </script>
 
@@ -333,6 +347,7 @@ const totalDecrees = counts.personDecrees + unitDecreeCount + placeDecreeCount;
     base: (window as any).__AWARDS_BASE__ || '/awards/',
     units: (window as any).__AWARDS_UNITS__ || [],
     places: (window as any).__AWARDS_PLACES__ || [],
+    groups: (window as any).__AWARDS_GROUPS__ || [],
     years: (window as any).__AWARDS_YEARS__ || [2026],
   });
 </script>
